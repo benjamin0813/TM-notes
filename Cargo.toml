@@ -15,7 +15,7 @@ zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
 [package.metadata.bundle]
 name = "T&M Notes"
 identifier = "io.github.benjamin0813.tmnotes"
-category = "Office"
+category = "public.app-category.productivity"
 short_description = "Notas sencillas en texto y Markdown"
 long_description = """
 Editor de escritorio para notas de texto y Markdown, organizadas en carpetas.
