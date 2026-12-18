@@ -1,0 +1,13 @@
+[package]
+name = "tm-notes"
+version = "0.1.0"
+edition = "2021"
+description = "A simple desktop editor for text, Markdown, and compressed MDFZ notebooks"
+
+[dependencies]
+eframe = "0.31.1"
+rfd = "0.15.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+uuid = { version = "1.16", features = ["v4", "serde"] }
+zip = { version = "0.6.6", default-features = false, features = ["deflate"] }

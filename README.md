@@ -1,31 +1,34 @@
 # T&M Notes
 
-Una aplicación sencilla de escritorio, hecha con Rust, para crear y editar notas en texto normal y Markdown.
+Aplicación de escritorio hecha en Rust para crear y editar notas de texto y Markdown, organizadas en carpetas. La interfaz busca mantener el foco en la escritura con una biblioteca lateral, un editor amplio y controles discretos.
 
-> **Estado:** proyecto en etapa inicial. Esta página describe el propósito y las funciones previstas.
+## Funciones
 
-## Objetivos
-
-- Ofrecer una interfaz simple y cómoda para escribir notas.
-- Crear y editar archivos de texto plano (`.txt`) y Markdown (`.md`).
-- Incorporar el formato comprimido `.mdfz` para guardar documentos Markdown ocupando menos espacio.
-- Mantener el contenido fácil de recuperar y editar desde la aplicación.
+- Crear varias notas y carpetas, incluidas carpetas anidadas.
+- Editar el título y el contenido de cada nota.
+- Abrir y guardar archivos `.txt` y `.md`.
+- Guardar y abrir cuadernos `.mdfz` con todas sus notas y carpetas.
+- Buscar notas por título o contenido.
+- Guardar cambios pendientes antes de abrir otro archivo.
 
 ## Formatos
 
 | Extensión | Uso |
 | --- | --- |
 | `.txt` | Texto plano. |
-| `.md` | Documento Markdown sin comprimir. |
-| `.mdfz` | Documento Markdown en el formato comprimido propio de T&M Notes. |
+| `.md` | Markdown o texto sin formato. |
+| `.mdfz` | Cuaderno T&M Notes en un contenedor ZIP con compresión DEFLATE nivel 9. |
 
-La especificación binaria y el algoritmo de compresión de `.mdfz` se definirán durante la implementación. El formato está pensado para almacenar Markdown comprimido, no como un formato de cifrado.
+Un archivo `.mdfz` es un ZIP que contiene `manifest.json` y los contenidos Markdown bajo `notes/`. El manifiesto registra la versión del formato, el nombre del creador y las relaciones entre carpetas y notas; las rutas de las notas reflejan la jerarquía de carpetas. Las notas se guardan como UTF-8 y se pueden recuperar con herramientas ZIP estándar.
 
-## Tecnología
-
-- **Rust** para la aplicación y su lógica.
-- Interfaz gráfica sencilla, por definir.
+El nombre del creador es **metadato informativo, no una firma criptográfica**: el formato no verifica identidad ni protege contra modificaciones. No uses ese campo como prueba de autenticidad.
 
 ## Desarrollo
 
-El repositorio está comenzando. La implementación de la aplicación, la interfaz y la especificación de `.mdfz` todavía están pendientes.
+Requisitos: Rust y Cargo instalados.
+
+```sh
+cargo run
+```
+
+La aplicación usa `eframe/egui` para la interfaz y `rfd` para los diálogos de archivos.
