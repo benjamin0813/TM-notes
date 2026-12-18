@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=T&M Notes
+Comment=Editor de notas de texto y Markdown
+Exec=tm-notes
+Icon=accessories-text-editor
+Terminal=false
+Categories=Office;Utility;
+StartupWMClass=tm-notes

@@ -1,0 +1,75 @@
+name: Build installers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }} installer
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            format: msi
+          - platform: macos
+            os: macos-latest
+            format: osx
+          - platform: linux
+            os: ubuntu-latest
+            format: deb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-bundle
+        if: matrix.platform != 'linux'
+        run: cargo install cargo-bundle --locked
+      - name: Build Windows installer
+        if: matrix.platform == 'windows'
+        run: cargo bundle --release --format msi
+      - name: Build macOS application bundle
+        if: matrix.platform == 'macos'
+        run: cargo bundle --release --format osx
+      - name: Create macOS disk image
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_bundle="$(find target/release/bundle -type d -name '*.app' -print -quit)"
+          test -n "$app_bundle"
+          mkdir -p dist
+          hdiutil create \
+            -volname "T&M Notes" \
+            -srcfolder "$app_bundle" \
+            -ov \
+            -format UDZO \
+            dist/TM-Notes-macos.dmg
+      - name: Build Linux installer
+        if: matrix.platform == 'linux'
+        run: ./scripts/package-linux.sh
+      - name: Upload Windows installer
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: target/release/bundle/**/*.msi
+          if-no-files-found: error
+      - name: Upload macOS installer
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos
+          path: dist/*.dmg
+          if-no-files-found: error
+      - name: Upload Linux installer
+        if: matrix.platform == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux
+          path: target/*.deb
+          if-no-files-found: error

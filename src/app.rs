@@ -656,7 +656,7 @@ fn icon(ui: &mut egui::Ui, glyph: Icon, color: Color32) {
 
 fn paint_icon(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color: Color32) {
     let painter = ui.painter();
-    let stroke = Stroke::new(1.7, color);
+    let stroke = Stroke::new(1.7_f32, color);
     let line = |from: [f32; 2], to: [f32; 2]| {
         painter.line_segment(
             [

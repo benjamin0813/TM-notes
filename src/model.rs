@@ -68,8 +68,4 @@ impl Workspace {
     pub fn folder_mut(&mut self, id: &str) -> Option<&mut Folder> {
         self.folders.iter_mut().find(|folder| folder.id == id)
     }
-
-    pub fn folder_exists(&self, id: &str) -> bool {
-        self.folders.iter().any(|folder| folder.id == id)
-    }
 }

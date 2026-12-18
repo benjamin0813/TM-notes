@@ -146,7 +146,7 @@ pub fn load(path: &Path) -> Result<Workspace, String> {
 }
 
 fn read_entry(zip: &mut ZipArchive<File>, name: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
-    let mut entry = zip
+    let entry = zip
         .by_name(name)
         .map_err(|error| format!("Falta el elemento «{name}»: {error}"))?;
     if entry.size() > max_bytes {

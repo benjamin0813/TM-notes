@@ -11,3 +11,26 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 uuid = { version = "1.16", features = ["v4", "serde"] }
 zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
+
+[package.metadata.bundle]
+name = "T&M Notes"
+identifier = "io.github.benjamin0813.tmnotes"
+category = "Office"
+short_description = "Notas sencillas en texto y Markdown"
+long_description = """
+Editor de escritorio para notas de texto y Markdown, organizadas en carpetas.
+"""
+deb_depends = [
+    "libgl1",
+    "libegl1",
+    "libx11-6",
+    "libxcursor1",
+    "libxfixes3",
+    "libxi6",
+    "libxkbcommon0",
+    "libxkbcommon-x11-0",
+    "libxrandr2",
+    "libwayland-client0",
+    "libwayland-cursor0",
+    "libwayland-egl1",
+]

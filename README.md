@@ -32,3 +32,15 @@ cargo run
 ```
 
 La aplicación usa `eframe/egui` para la interfaz y `rfd` para los diálogos de archivos.
+
+## Instaladores
+
+Los instaladores para Windows (`.msi`), macOS (`.dmg`) y Debian/Ubuntu (`.deb`) se generan manualmente desde **Actions → Build installers → Run workflow**. Descarga el artefacto correspondiente al finalizar el flujo.
+
+En Debian o Ubuntu puedes instalar el paquete descargado con:
+
+```sh
+sudo apt install ./tm-notes_*.deb
+```
+
+Los paquetes no están firmados con certificados comerciales; Windows y macOS pueden mostrar una advertencia al instalarlos o abrirlos.
