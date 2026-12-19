@@ -1,20 +1,31 @@
-use crate::{
-    archive,
-    model::{Note, Workspace},
-};
-use eframe::egui::{
-    self, Align, Color32, FontFamily, FontId, Layout, RichText, Sense, Stroke, Vec2,
-};
-use std::path::{Path, PathBuf};
+use crate::{archive, model::{Note, Workspace}};
+use eframe::egui::{self, Align, Color32, FontFamily, FontId, Layout, RichText, Sense, Stroke, Vec2};
+use std::{cell::Cell, collections::HashSet, path::{Path, PathBuf}};
 
-const INK: Color32 = Color32::from_rgb(39, 43, 53);
-const MUTED: Color32 = Color32::from_rgb(130, 136, 146);
-const ACCENT: Color32 = Color32::from_rgb(102, 91, 214);
-const CANVAS: Color32 = Color32::from_rgb(247, 247, 250);
-const PAPER: Color32 = Color32::from_rgb(255, 255, 255);
-const SOFT: Color32 = Color32::from_rgb(239, 239, 247);
-const ERROR: Color32 = Color32::from_rgb(179, 60, 65);
-
+thread_local! { static DARK: Cell<bool> = const { Cell::new(false) }; }
+fn dark() -> bool { DARK.with(Cell::get) }
+fn ink() -> Color32 { if dark() { Color32::from_rgb(231, 232, 240) } else { Color32::from_rgb(39, 43, 53) } }
+fn muted() -> Color32 { if dark() { Color32::from_rgb(157, 163, 182) } else { Color32::from_rgb(112, 119, 135) } }
+fn accent() -> Color32 { if dark() { Color32::from_rgb(153, 140, 255) } else { Color32::from_rgb(102, 91, 214) } }
+fn canvas() -> Color32 { if dark() { Color32::from_rgb(24, 25, 34) } else { Color32::from_rgb(245, 246, 250) } }
+fn paper() -> Color32 { if dark() { Color32::from_rgb(35, 37, 49) } else { Color32::WHITE } }
+fn soft() -> Color32 { if dark() { Color32::from_rgb(51, 49, 72) } else { Color32::from_rgb(233, 231, 250) } }
+fn error_color() -> Color32 { if dark() { Color32::from_rgb(255, 135, 140) } else { Color32::from_rgb(179, 60, 65) } }
+fn apply_theme(ctx: &egui::Context, is_dark: bool) {
+    DARK.with(|v| v.set(is_dark));
+    let mut style = (*ctx.style()).clone();
+    style.spacing.item_spacing = Vec2::new(10.0, 10.0);
+    style.visuals = if is_dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    style.visuals.panel_fill = canvas();
+    style.visuals.window_fill = paper();
+    style.visuals.selection.bg_fill = accent().gamma_multiply(0.55);
+    style.visuals.widgets.inactive.bg_fill = soft();
+    style.visuals.widgets.hovered.bg_fill = soft();
+    ctx.set_style(style);
+}
+#[derive(Clone)]
+enum Item { Note(String), Folder(String) }
+enum TreeAction { Select(Item), Delete(Item), NewNote(String), NewFolder(String) }
 pub struct NotesApp {
     workspace: Workspace,
     selected_note: Option<String>,
@@ -25,40 +36,30 @@ pub struct NotesApp {
     confirm_open: bool,
     status: String,
     error: Option<String>,
+    dark_mode: bool,
+    settings_open: bool,
+    delete_item: Option<Item>,
+    pending_path: Option<PathBuf>,
 }
-
 impl NotesApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let mut style = (*cc.egui_ctx.style()).clone();
-        style.spacing.item_spacing = Vec2::new(10.0, 10.0);
-        style.visuals = egui::Visuals::light();
-        style.visuals.panel_fill = CANVAS;
-        style.visuals.window_fill = PAPER;
-        style.visuals.widgets.noninteractive.bg_stroke = Stroke::NONE;
-        style.visuals.widgets.inactive.bg_stroke = Stroke::NONE;
-        style.visuals.widgets.hovered.bg_stroke = Stroke::NONE;
-        style.visuals.widgets.active.bg_stroke = Stroke::NONE;
-        cc.egui_ctx.set_style(style);
-
+        let dark_mode = read_dark_mode();
+        apply_theme(&cc.egui_ctx, dark_mode);
+        crate::open_events::install(cc.egui_ctx.clone());
         let mut workspace = Workspace::new("Autor/a");
-        let note_id = workspace.add_note("Bienvenido/a", None);
-        if let Some(note) = workspace.note_mut(&note_id) {
-            note.body = "# Tu espacio para escribir\n\nCrea notas de texto o Markdown y organízalas en carpetas.\n\nGuarda un cuaderno como **.mdfz** para conservar todas sus notas y carpetas en un único archivo comprimido.".to_owned();
+        let id = workspace.add_note("Bienvenido/a", None);
+        if let Some(note) = workspace.note_mut(&id) {
+            note.body = "# Tu espacio para escribir\n\nCrea notas y organízalas en carpetas. Guarda tu cuaderno como .mdfz.".to_owned();
         }
-
-        Self {
-            workspace,
-            selected_note: Some(note_id),
-            selected_folder: None,
-            current_path: None,
-            search_query: String::new(),
-            dirty: false,
-            confirm_open: false,
-            status: "Tus notas se guardan en este dispositivo.".to_owned(),
-            error: None,
-        }
+        let mut app = Self {
+            workspace, selected_note: Some(id), selected_folder: None, current_path: None,
+            search_query: String::new(), dirty: false, confirm_open: false,
+            status: "Listo para escribir".to_owned(), error: None,
+            dark_mode, settings_open: false, delete_item: None, pending_path: None,
+        };
+        if let Some(path) = std::env::args_os().nth(1).map(PathBuf::from) { app.request_path(path); }
+        app
     }
-
     fn new_note(&mut self) {
         self.detach_plain_file();
         let id = self
@@ -98,22 +99,61 @@ impl NotesApp {
     }
 
     fn open_dialog(&mut self) {
-        if let Some(path) = egui_file_dialog().pick_file() {
-            match open_workspace(&path, &self.workspace.creator) {
-                Ok((workspace, selected_note)) => {
-                    self.workspace = workspace;
-                    self.selected_note = selected_note;
-                    self.selected_folder = None;
-                    self.current_path = Some(path.clone());
-                    self.dirty = false;
-                    self.error = None;
-                    self.status = format!("Abierto: {}", file_name(&path));
-                }
-                Err(error) => self.error = Some(error),
+        if let Some(path) = egui_file_dialog().pick_file() { self.load_path(path); }
+    }
+    fn request_path(&mut self, path: PathBuf) {
+        if self.dirty {
+            self.pending_path = Some(path);
+            self.confirm_open = true;
+        } else { self.load_path(path); }
+    }
+    fn load_path(&mut self, path: PathBuf) {
+        match open_workspace(&path, &self.workspace.creator) {
+            Ok((workspace, selected_note)) => {
+                self.workspace = workspace;
+                self.selected_note = selected_note;
+                self.selected_folder = None;
+                self.current_path = Some(path.clone());
+                self.dirty = false;
+                self.error = None;
+                self.status = format!("Abierto: {}", file_name(&path));
             }
+            Err(error) => self.error = Some(error),
         }
     }
-
+    fn finish_open(&mut self) {
+        if let Some(path) = self.pending_path.take() { self.load_path(path); }
+        else { self.open_dialog(); }
+    }
+    fn delete_selected(&mut self) {
+        self.delete_item = self.selected_note.clone().map(Item::Note)
+            .or_else(|| self.selected_folder.clone().map(Item::Folder));
+    }
+    fn remove_item(&mut self, item: Item) {
+        match item {
+            Item::Note(id) => {
+                self.workspace.notes.retain(|n| n.id != id);
+                if self.selected_note.as_deref() == Some(&id) { self.selected_note = None; }
+            }
+            Item::Folder(id) => {
+                let mut ids = HashSet::from([id]);
+                loop {
+                    let before = ids.len();
+                    for f in &self.workspace.folders {
+                        if f.parent_id.as_ref().is_some_and(|p| ids.contains(p)) { ids.insert(f.id.clone()); }
+                    }
+                    if ids.len() == before { break; }
+                }
+                self.workspace.notes.retain(|n| !n.folder_id.as_ref().is_some_and(|p| ids.contains(p)));
+                self.workspace.folders.retain(|f| !ids.contains(&f.id));
+                if self.selected_note.as_deref().is_some_and(|n| self.workspace.note(n).is_none()) { self.selected_note = None; }
+                if self.selected_folder.as_ref().is_some_and(|f| ids.contains(f)) { self.selected_folder = None; }
+            }
+        }
+        self.detach_plain_file();
+        self.dirty = true;
+        self.status = "Elemento eliminado del cuaderno".to_owned();
+    }
     fn save(&mut self) {
         if let Some(path) = self.current_path.clone() {
             if is_mdfz(&path) {
@@ -194,154 +234,72 @@ impl NotesApp {
 
     fn show_toolbar(&mut self, ctx: &egui::Context) {
         let mut action = None;
-        egui::TopBottomPanel::top("toolbar")
-            .frame(
-                egui::Frame::new()
-                    .fill(PAPER)
-                    .inner_margin(egui::Margin::symmetric(22, 12)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("T&M").size(21.0).strong().color(ACCENT));
-                    ui.label(RichText::new("NOTES").size(13.0).strong().color(INK));
-                    ui.add_space(18.0);
-                    ui.separator();
-                    ui.add_space(10.0);
-                    if let Some(path) = &self.current_path {
-                        ui.label(RichText::new(file_name(path)).size(13.0).color(MUTED));
-                    } else {
-                        ui.label(
-                            RichText::new("Cuaderno sin guardar")
-                                .size(13.0)
-                                .color(MUTED),
-                        );
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if action_button(ui, Icon::Save, "Guardar", true) {
-                            action = Some(ToolbarAction::Save);
-                        }
-                        if action_button(ui, Icon::Open, "Abrir", false) {
-                            action = Some(ToolbarAction::Open);
-                        }
-                        if action_button(ui, Icon::Folder, "Carpeta", false) {
-                            action = Some(ToolbarAction::Folder);
-                        }
-                        if action_button(ui, Icon::Plus, "Nueva nota", false) {
-                            action = Some(ToolbarAction::Note);
-                        }
-                    });
+        egui::TopBottomPanel::top("toolbar").frame(
+            egui::Frame::new().fill(paper()).inner_margin(egui::Margin::symmetric(22, 12))
+        ).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("T&M").size(22.0).strong().color(accent()));
+                ui.label(RichText::new("NOTES").size(12.0).strong().color(ink()));
+                ui.add_space(12.0);
+                ui.label(RichText::new(self.current_path.as_deref().map(file_name).unwrap_or("Cuaderno sin guardar")).size(13.0).color(muted()));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if action_button(ui, Icon::Settings, "Ajustes", false) { action = Some(4); }
+                    if action_button(ui, Icon::Save, "Guardar", true) { action = Some(0); }
+                    if action_button(ui, Icon::Open, "Abrir", false) { action = Some(1); }
+                    if action_button(ui, Icon::Folder, "Carpeta", false) { action = Some(2); }
+                    if action_button(ui, Icon::Plus, "Nueva nota", false) { action = Some(3); }
                 });
             });
-
+        });
         match action {
-            Some(ToolbarAction::Save) => self.save(),
-            Some(ToolbarAction::Open) => self.request_open(),
-            Some(ToolbarAction::Folder) => self.new_folder(),
-            Some(ToolbarAction::Note) => self.new_note(),
+            Some(0) => self.save(), Some(1) => self.request_open(),
+            Some(2) => self.new_folder(), Some(3) => self.new_note(),
+            Some(4) => self.settings_open = true, _ => {}
+        }
+    }
+    fn show_sidebar(&mut self, ctx: &egui::Context) {
+        let mut action = None;
+        egui::SidePanel::left("sidebar").exact_width(272.0).resizable(false).frame(
+            egui::Frame::new().fill(paper()).inner_margin(egui::Margin::symmetric(18, 18))
+        ).show(ctx, |ui| {
+            ui.label(RichText::new("BIBLIOTECA").size(11.0).strong().color(muted()));
+            ui.add_space(8.0);
+            ui.add(egui::TextEdit::singleline(&mut self.search_query).hint_text("Buscar notas").desired_width(f32::INFINITY));
+            ui.add_space(14.0);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                render_tree(ui, &self.workspace, None, &self.search_query,
+                    self.selected_note.as_deref(), self.selected_folder.as_deref(),
+                    0, &mut action);
+                if self.workspace.notes.is_empty() && self.workspace.folders.is_empty() {
+                    ui.label(RichText::new("Tu biblioteca está vacía.").color(muted()));
+                }
+            });
+            if self.selected_note.is_none() {
+                if let Some(id) = self.selected_folder.as_deref() {
+                    if let Some(folder) = self.workspace.folder_mut(id) {
+                        ui.label(RichText::new("CARPETA SELECCIONADA").size(10.0).strong().color(muted()));
+                        if ui.text_edit_singleline(&mut folder.name).changed() { self.dirty = true; }
+                    }
+                }
+            }
+            ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+                ui.label(RichText::new(if self.dirty { "Cambios sin guardar" } else { "Todo guardado" }).size(12.0).color(muted()));
+            });
+        });
+        match action {
+            Some(TreeAction::Select(Item::Note(id))) => self.select_note(id),
+            Some(TreeAction::Select(Item::Folder(id))) => { self.selected_folder = Some(id); self.selected_note = None; }
+            Some(TreeAction::Delete(item)) => self.delete_item = Some(item),
+            Some(TreeAction::NewNote(id)) => { self.selected_folder = Some(id); self.new_note(); }
+            Some(TreeAction::NewFolder(id)) => { self.selected_folder = Some(id); self.new_folder(); }
             None => {}
         }
     }
-
-    fn show_sidebar(&mut self, ctx: &egui::Context) {
-        let mut selected_note = None;
-        let mut selected_folder = None;
-        egui::SidePanel::left("sidebar")
-            .exact_width(272.0)
-            .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(250, 250, 252))
-                    .inner_margin(egui::Margin {
-                        left: 18,
-                        right: 14,
-                        top: 18,
-                        bottom: 14,
-                    }),
-            )
-            .show(ctx, |ui| {
-                ui.label(RichText::new("BIBLIOTECA").size(11.0).strong().color(MUTED));
-                ui.add_space(12.0);
-                egui::Frame::new()
-                    .fill(PAPER)
-                    .corner_radius(egui::CornerRadius::same(12))
-                    .inner_margin(egui::Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            icon(ui, Icon::Search, MUTED);
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.search_query)
-                                    .hint_text("Buscar notas")
-                                    .font(FontId::new(13.0, FontFamily::Proportional))
-                                    .frame(false),
-                            );
-                        });
-                    });
-                ui.add_space(18.0);
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    render_tree(
-                        ui,
-                        &self.workspace,
-                        None,
-                        &self.search_query,
-                        self.selected_note.as_deref(),
-                        0,
-                        &mut selected_note,
-                        &mut selected_folder,
-                    );
-                    if self.workspace.notes.is_empty() && self.workspace.folders.is_empty() {
-                        ui.label(RichText::new("Tu biblioteca está vacía.").color(MUTED));
-                    }
-                });
-                if let Some(folder_id) = self.selected_folder.as_deref() {
-                    if let Some(folder) = self.workspace.folder_mut(folder_id) {
-                        ui.add_space(12.0);
-                        ui.label(
-                            RichText::new("CARPETA SELECCIONADA")
-                                .size(10.0)
-                                .strong()
-                                .color(MUTED),
-                        );
-                        if ui
-                            .add(
-                                egui::TextEdit::singleline(&mut folder.name)
-                                    .font(FontId::new(13.0, FontFamily::Proportional))
-                                    .hint_text("Nombre de carpeta")
-                                    .frame(false),
-                            )
-                            .changed()
-                        {
-                            self.dirty = true;
-                        }
-                    }
-                }
-                ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(if self.dirty {
-                            "Cambios sin guardar"
-                        } else {
-                            "Todo guardado"
-                        })
-                        .size(12.0)
-                        .color(if self.dirty { ACCENT } else { MUTED }),
-                    );
-                });
-            });
-
-        if let Some(folder_id) = selected_folder {
-            self.selected_folder = Some(folder_id);
-            self.selected_note = None;
-        }
-        if let Some(note_id) = selected_note {
-            self.select_note(note_id);
-        }
-    }
-
     fn show_editor(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(CANVAS)
+                    .fill(canvas())
                     .inner_margin(egui::Margin::symmetric(24, 20)),
             )
             .show(ctx, |ui| {
@@ -359,7 +317,7 @@ impl NotesApp {
                                 )
                                 .size(11.0)
                                 .strong()
-                                .color(ACCENT),
+                                .color(accent()),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
@@ -369,7 +327,7 @@ impl NotesApp {
                                         "Markdown / texto"
                                     })
                                     .size(12.0)
-                                    .color(MUTED),
+                                    .color(muted()),
                                 );
                             });
                         });
@@ -379,17 +337,17 @@ impl NotesApp {
                                 .add(
                                     egui::TextEdit::singleline(&mut note.title)
                                         .font(FontId::new(28.0, FontFamily::Proportional))
-                                        .text_color(INK)
+                                        .text_color(ink())
                                         .hint_text("Título de la nota")
                                         .frame(false),
                                 )
                                 .changed();
                         } else {
-                            ui.label(RichText::new(&note.title).size(28.0).strong().color(INK));
+                            ui.label(RichText::new(&note.title).size(28.0).strong().color(ink()));
                         }
                         ui.add_space(14.0);
                         egui::Frame::new()
-                            .fill(PAPER)
+                            .fill(paper())
                             .corner_radius(egui::CornerRadius::same(18))
                             .inner_margin(egui::Margin {
                                 left: 26,
@@ -400,7 +358,7 @@ impl NotesApp {
                             .show(ui, |ui| {
                                 let editor = egui::TextEdit::multiline(&mut note.body)
                                     .font(FontId::new(16.0, FontFamily::Proportional))
-                                    .text_color(INK)
+                                    .text_color(ink())
                                     .hint_text("Empieza a escribir…")
                                     .desired_width(f32::INFINITY)
                                     .desired_rows(24)
@@ -419,7 +377,7 @@ impl NotesApp {
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.horizontal(|ui| {
                         if self.current_path.as_deref().is_none_or(is_mdfz) {
-                            ui.label(RichText::new("CREADOR").size(10.0).strong().color(MUTED));
+                            ui.label(RichText::new("CREADOR").size(10.0).strong().color(muted()));
                             let creator = ui.add(
                                 egui::TextEdit::singleline(&mut self.workspace.creator)
                                     .font(FontId::new(12.0, FontFamily::Proportional))
@@ -433,7 +391,7 @@ impl NotesApp {
                             ui.label(
                                 RichText::new("El creador solo se guarda en .mdfz")
                                     .size(11.0)
-                                    .color(MUTED),
+                                    .color(muted()),
                             );
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -441,7 +399,7 @@ impl NotesApp {
                                 RichText::new(self.status.as_str())
                                     .size(11.0)
                                     .family(FontFamily::Monospace)
-                                    .color(MUTED),
+                                    .color(muted()),
                             );
                         });
                     });
@@ -456,10 +414,10 @@ impl NotesApp {
                 RichText::new("Una página en blanco")
                     .size(25.0)
                     .strong()
-                    .color(INK),
+                    .color(ink()),
             );
             ui.add_space(8.0);
-            ui.label(RichText::new("Selecciona una nota o crea una nueva.").color(MUTED));
+            ui.label(RichText::new("Selecciona una nota o crea una nueva.").color(muted()));
             ui.add_space(18.0);
             if action_button(ui, Icon::Plus, "Crear nota", true) {
                 self.new_note();
@@ -467,177 +425,166 @@ impl NotesApp {
         });
     }
 
-    fn show_open_confirmation(&mut self, ctx: &egui::Context) {
-        if !self.confirm_open {
-            return;
-        }
-
-        let mut is_open = self.confirm_open;
-        let mut choice = None;
-        egui::Window::new("Cambios sin guardar")
-            .open(&mut is_open)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.label("¿Quieres guardar los cambios antes de abrir otro archivo?");
-                ui.add_space(10.0);
+    fn show_dialogs(&mut self, ctx: &egui::Context) {
+        if self.confirm_open {
+            let mut choice = None;
+            let mut visible = true;
+            egui::Window::new("Cambios sin guardar").open(&mut visible).collapsible(false).resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                ui.label("Guarda los cambios antes de abrir otro archivo.");
                 ui.horizontal(|ui| {
-                    if action_button(ui, Icon::Save, "Guardar y abrir", true) {
-                        choice = Some(true);
-                    }
-                    if action_button(ui, Icon::Open, "Descartar", false) {
-                        choice = Some(false);
-                    }
+                    if action_button(ui, Icon::Save, "Guardar y abrir", true) { choice = Some(true); }
+                    if action_button(ui, Icon::Open, "Descartar", false) { choice = Some(false); }
                 });
             });
-        self.confirm_open = is_open;
-
-        match choice {
-            Some(true) => {
-                self.save();
-                if !self.dirty {
-                    self.confirm_open = false;
-                    self.open_dialog();
-                }
+            if !visible { self.confirm_open = false; self.pending_path = None; }
+            match choice {
+                Some(true) => { self.save(); if !self.dirty { self.confirm_open = false; self.finish_open(); } }
+                Some(false) => { self.confirm_open = false; self.finish_open(); }
+                None => {}
             }
-            Some(false) => {
-                self.confirm_open = false;
-                self.open_dialog();
-            }
-            None => {}
+        }
+        if let Some(item) = self.delete_item.clone() {
+            let mut visible = true;
+            let mut remove = false;
+            let mut cancel = false;
+            let name = match &item {
+                Item::Note(id) => self.workspace.note(id).map(|n| n.title.as_str()).unwrap_or("nota"),
+                Item::Folder(id) => self.workspace.folders.iter().find(|f| &f.id == id).map(|f| f.name.as_str()).unwrap_or("carpeta"),
+            };
+            egui::Window::new("Eliminar elemento").open(&mut visible).collapsible(false).resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                ui.label(format!("¿Eliminar «{}» del cuaderno?", name));
+                if matches!(item, Item::Folder(_)) { ui.label("También se eliminará su contenido."); }
+                ui.horizontal(|ui| {
+                    if action_button(ui, Icon::Trash, "Eliminar", true) { remove = true; }
+                    if action_button(ui, Icon::Close, "Cancelar", false) { cancel = true; }
+                });
+            });
+            if remove { self.remove_item(item); self.delete_item = None; }
+            else if !visible || cancel { self.delete_item = None; }
+        }
+        if self.settings_open {
+            let mut visible = true;
+            let mut changed = false;
+            egui::Window::new("Ajustes").open(&mut visible).collapsible(false).resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                ui.label(RichText::new("Apariencia").strong());
+                changed = ui.checkbox(&mut self.dark_mode, "Modo oscuro").changed();
+                ui.separator();
+                ui.label(RichText::new("Atajos").strong());
+                ui.label("Supr  ·  Eliminar el elemento seleccionado");
+                ui.label("Clic derecho  ·  Abrir el menú contextual");
+            });
+            self.settings_open = visible;
+            if changed { apply_theme(ctx, self.dark_mode); write_dark_mode(self.dark_mode); }
+        }
+        if let Some(message) = self.error.clone() {
+            let mut visible = true;
+            let mut close = false;
+            egui::Window::new("No se pudo completar la operación").open(&mut visible).collapsible(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                ui.label(RichText::new(message).color(error_color()));
+                if action_button(ui, Icon::Close, "Cerrar", false) { close = true; }
+            });
+            if !visible || close { self.error = None; }
         }
     }
-
-    fn show_error(&mut self, ctx: &egui::Context) {
-        let Some(message) = self.error.clone() else {
-            return;
-        };
-        egui::Window::new("No se pudo completar la operación")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
-            .show(ctx, |ui| {
-                ui.label(RichText::new(message).color(ERROR));
-                ui.add_space(8.0);
-                if action_button(ui, Icon::Close, "Cerrar", false) {
-                    self.error = None;
-                }
-            });
-    }
 }
-
 impl eframe::App for NotesApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(path) = crate::open_events::take() { self.request_path(path); }
+        if !self.settings_open && !self.confirm_open && self.delete_item.is_none()
+            && self.error.is_none() && !ctx.wants_keyboard_input()
+            && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
+            self.delete_selected();
+        }
         self.show_toolbar(ctx);
         self.show_sidebar(ctx);
         self.show_editor(ctx);
-        self.show_open_confirmation(ctx);
-        self.show_error(ctx);
+        self.show_dialogs(ctx);
+        #[cfg(target_os = "macos")]
+        ctx.request_repaint_after(std::time::Duration::from_millis(150));
     }
 }
-
-#[derive(Clone, Copy)]
-enum ToolbarAction {
-    Save,
-    Open,
-    Folder,
-    Note,
+fn settings_path() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    let root = std::env::var_os("APPDATA").map(PathBuf::from);
+    #[cfg(target_os = "macos")]
+    let root = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let root = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
+    root.map(|p| p.join("tm-notes").join("appearance"))
 }
-
-#[derive(Clone, Copy)]
-enum Icon {
-    Plus,
-    Folder,
-    Open,
-    Save,
-    Search,
-    Note,
-    Close,
+fn read_dark_mode() -> bool {
+    settings_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|s| s.trim() == "dark")
 }
-
-fn render_tree(
-    ui: &mut egui::Ui,
-    workspace: &Workspace,
-    parent_id: Option<&str>,
-    query: &str,
-    selected_id: Option<&str>,
-    depth: usize,
-    selected_note: &mut Option<String>,
-    selected_folder: &mut Option<String>,
-) {
-    let query = query.trim().to_lowercase();
-    let folders: Vec<_> = workspace
-        .folders
-        .iter()
-        .filter(|folder| folder.parent_id.as_deref() == parent_id)
-        .map(|folder| (folder.id.clone(), folder.name.clone()))
-        .collect();
-    for (folder_id, folder_name) in folders {
-        let response =
-            egui::CollapsingHeader::new(RichText::new(folder_name).size(13.0).color(INK))
-                .id_salt(format!("folder-{folder_id}"))
-                .default_open(true)
-                .show(ui, |ui| {
-                    render_tree(
-                        ui,
-                        workspace,
-                        Some(&folder_id),
-                        &query,
-                        selected_id,
-                        depth + 1,
-                        selected_note,
-                        selected_folder,
-                    );
-                });
-        if response.header_response.clicked() {
-            *selected_folder = Some(folder_id);
-        }
+fn write_dark_mode(dark_mode: bool) {
+    if let Some(path) = settings_path() {
+        if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
+        let _ = std::fs::write(path, if dark_mode { "dark" } else { "light" });
     }
-
-    let notes: Vec<&Note> = workspace
-        .notes
-        .iter()
-        .filter(|note| note.folder_id.as_deref() == parent_id)
-        .filter(|note| {
-            query.is_empty()
-                || note.title.to_lowercase().contains(&query)
-                || note.body.to_lowercase().contains(&query)
-        })
-        .collect();
-    for note in notes {
-        let left_indent = (depth as f32 * 12.0).min(36.0);
-        ui.horizontal(|ui| {
-            ui.add_space(left_indent);
-            icon(ui, Icon::Note, MUTED);
-            let label = if note.title.trim().is_empty() {
-                "Sin título"
-            } else {
-                note.title.as_str()
-            };
-            if ui
-                .selectable_label(selected_id == Some(note.id.as_str()), label)
-                .clicked()
-            {
-                *selected_note = Some(note.id.clone());
-            }
+}
+#[derive(Clone, Copy)]
+enum Icon { Plus, Folder, Open, Save, Search, Note, Close, Settings, Trash }
+fn render_tree(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, query: &str,
+    selected_note: Option<&str>, selected_folder: Option<&str>, depth: usize, action: &mut Option<TreeAction>) {
+    for folder in workspace.folders.iter().filter(|f| f.parent_id.as_deref() == parent) {
+        let id = folder.id.clone();
+        let header = egui::CollapsingHeader::new(RichText::new(&folder.name).size(14.0).color(ink()))
+            .id_salt(format!("folder-{}", id)).default_open(true).show(ui, |ui| {
+                render_tree(ui, workspace, Some(&id), query, selected_note, selected_folder, depth + 1, action);
+            });
+        if header.header_response.clicked() { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
+        header.header_response.context_menu(|ui| {
+            if menu_entry(ui, Icon::Plus, "Nueva nota") { *action = Some(TreeAction::NewNote(id.clone())); }
+            if menu_entry(ui, Icon::Folder, "Nueva subcarpeta") { *action = Some(TreeAction::NewFolder(id.clone())); }
+            ui.separator();
+            if menu_entry(ui, Icon::Settings, "Seleccionar / renombrar") { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
+            if menu_entry(ui, Icon::Trash, "Eliminar") { *action = Some(TreeAction::Delete(Item::Folder(id.clone()))); }
         });
     }
+    let query = query.trim().to_lowercase();
+    for note in workspace.notes.iter().filter(|n| n.folder_id.as_deref() == parent)
+        .filter(|n| query.is_empty() || n.title.to_lowercase().contains(&query) || n.body.to_lowercase().contains(&query)) {
+        ui.horizontal(|ui| {
+            ui.add_space((depth as f32 * 8.0).min(24.0));
+            let selected = selected_note == Some(note.id.as_str());
+            let id = ui.make_persistent_id(("note", &note.id));
+            let amount = ui.ctx().animate_bool(id.with("selected"), selected);
+            let fill = blend(paper(), soft(), amount);
+            let title = if note.title.trim().is_empty() { "Sin título" } else { &note.title };
+            let response = ui.add(egui::Button::new(RichText::new(title).size(14.0).color(ink()))
+                .fill(fill).corner_radius(8));
+            if response.clicked() { *action = Some(TreeAction::Select(Item::Note(note.id.clone()))); }
+            response.context_menu(|ui| {
+                if menu_entry(ui, Icon::Note, "Abrir / renombrar") { *action = Some(TreeAction::Select(Item::Note(note.id.clone()))); }
+                if menu_entry(ui, Icon::Trash, "Eliminar") { *action = Some(TreeAction::Delete(Item::Note(note.id.clone()))); }
+            });
+        });
+    }
+    let _ = selected_folder;
 }
-
+fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
+    let a = a.to_array(); let b = b.to_array(); let t = t.clamp(0.0, 1.0);
+    let c = |i: usize| (a[i] as f32 * (1.0-t) + b[i] as f32*t).round() as u8;
+    Color32::from_rgba_unmultiplied(c(0), c(1), c(2), c(3))
+}
+fn menu_entry(ui: &mut egui::Ui, glyph: Icon, label: &str) -> bool {
+    let clicked = action_button(ui, glyph, label, false);
+    if clicked { ui.close_menu(); }
+    clicked
+}
 fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
     let width = label.chars().count() as f32 * 7.2 + 46.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
-    let fill = if primary {
-        ACCENT
-    } else if response.hovered() {
-        SOFT
-    } else {
-        Color32::TRANSPARENT
-    };
+    let hover = ui.ctx().animate_bool(response.id.with("hover"), response.hovered());
+    let fill = if primary { blend(accent(), accent().gamma_multiply(0.85), hover) }
+        else { blend(Color32::TRANSPARENT, soft(), hover) };
     ui.painter()
         .rect_filled(rect, egui::CornerRadius::same(12), fill);
-    let color = if primary { Color32::WHITE } else { INK };
+    let color = if primary { Color32::WHITE } else { ink() };
     paint_icon(ui, glyph, rect.left_top() + Vec2::new(13.0, 11.0), color);
     ui.painter().text(
         rect.left_center() + Vec2::new(33.0, 0.0),
@@ -705,6 +652,16 @@ fn paint_icon(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color: Color32) {
             line([2.0, 13.0], [2.0, 1.0]);
             line([4.0, 7.0], [10.0, 7.0]);
             line([4.0, 10.0], [10.0, 10.0]);
+        }
+        Icon::Settings => {
+            painter.circle_stroke(origin + Vec2::new(7.0, 7.0), 4.5, stroke);
+            painter.circle_stroke(origin + Vec2::new(7.0, 7.0), 1.7, stroke);
+            for (a,b) in [([7.0,0.0],[7.0,2.0]),([7.0,12.0],[7.0,14.0]),([0.0,7.0],[2.0,7.0]),([12.0,7.0],[14.0,7.0])] { line(a,b); }
+        }
+        Icon::Trash => {
+            line([2.0,4.0],[13.0,4.0]); line([5.0,2.0],[10.0,2.0]);
+            line([4.0,5.0],[5.0,13.0]); line([5.0,13.0],[11.0,13.0]);
+            line([11.0,13.0],[12.0,5.0]); line([7.0,6.0],[7.0,11.0]);
         }
         Icon::Close => {
             line([2.0, 2.0], [12.0, 12.0]);

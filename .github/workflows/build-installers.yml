@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Test application
+        run: cargo test --release --locked
       - name: Install cargo-bundle
         if: matrix.platform == 'macos'
         run: cargo install cargo-bundle --locked
@@ -41,8 +43,9 @@ jobs:
           $env:DOTNET_ROLL_FORWARD = 'Major'
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $exe = (Resolve-Path 'target/release/tm-notes.exe').Path
+          $icon = (Resolve-Path 'assets/TM-Notes.ico').Path
           New-Item -ItemType Directory -Force dist | Out-Null
-          & "$env:RUNNER_TEMP\wix\wix.exe" build packaging/windows/installer.wxs -arch x64 -d "AppExe=$exe" -d "Version=$version" -o "dist/TM-Notes-$version-Windows-x64.msi"
+          & "$env:RUNNER_TEMP\wix\wix.exe" build packaging/windows/installer.wxs -arch x64 -d "AppExe=$exe" -d "Version=$version" -d "IconPath=$icon" -o "dist/TM-Notes-$version-Windows-x64.msi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build macOS application bundle
         if: matrix.platform == 'macos'
@@ -54,6 +57,7 @@ jobs:
           set -euo pipefail
           app_bundle="$(find target/release/bundle -type d -name '*.app' -print -quit)"
           test -n "$app_bundle"
+          python3 scripts/macos-bundle-metadata.py "$app_bundle"
           mkdir -p dist
           hdiutil create \
             -volname "T&M Notes" \
@@ -85,28 +89,3 @@ jobs:
           name: installer-linux
           path: target/*.deb
           if-no-files-found: error
-
-  publish:
-    name: Publish v0.15.0 pre-release
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: release
-      - name: Publish pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh release create v0.15.0 \
-            release/installer-windows/*.msi \
-            release/installer-macos/*.dmg \
-            release/installer-linux/*.deb \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "T&M Notes v0.15.0" \
-            --notes "Versión preliminar de T&M Notes 0.15.0. Incluye instaladores para Windows x64, macOS y Linux Debian/Ubuntu amd64. Se corrigió la generación del MSI. Los paquetes no están firmados digitalmente y pueden mostrar advertencias del sistema."

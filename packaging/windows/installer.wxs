@@ -4,6 +4,7 @@
            UpgradeCode="8DB84213-59A6-42DC-92C0-492D57BDA602" Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version of T&amp;M Notes is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="T&amp;M Notes">
         <Component Id="Application" Guid="34CD1540-55E6-4F01-81CA-2D5BC68FA52B">
@@ -14,15 +15,22 @@
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="AppMenu" Name="T&amp;M Notes">
         <Component Id="MenuShortcut" Guid="BC82D056-C8EA-4B90-9DB4-C9E818D29555">
-          <Shortcut Id="StartMenuShortcut" Name="T&amp;M Notes" Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+          <Shortcut Id="StartMenuShortcut" Name="T&amp;M Notes" Target="[#AppExe]" Icon="AppIcon" WorkingDirectory="INSTALLFOLDER" />
           <RemoveFolder Id="RemoveAppMenu" On="uninstall" />
           <RegistryValue Root="HKLM" Key="Software\T&amp;M Notes" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
+    <Component Id="NotebookAssociation" Directory="INSTALLFOLDER" Guid="0E2FCE49-3E6E-4E3E-99A4-20DD48D4A0BA">
+      <RegistryValue Root="HKLM" Key="Software\Classes\.mdfz" Type="string" Value="TmNotes.Notebook" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Notebook" Type="string" Value="Cuaderno T&amp;M Notes" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Notebook\DefaultIcon" Type="string" Value="&quot;[#AppExe]&quot;,0" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Notebook\shell\open\command" Type="string" Value="&quot;[#AppExe]&quot; &quot;%1&quot;" />
+    </Component>
     <Feature Id="Main" Title="T&amp;M Notes" Level="1">
       <ComponentRef Id="Application" />
       <ComponentRef Id="MenuShortcut" />
+      <ComponentRef Id="NotebookAssociation" />
     </Feature>
   </Package>
 </Wix>

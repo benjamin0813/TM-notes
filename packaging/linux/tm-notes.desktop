@@ -2,8 +2,9 @@
 Type=Application
 Name=T&M Notes
 Comment=Editor de notas de texto y Markdown
-Exec=tm-notes
-Icon=accessories-text-editor
+Exec=tm-notes %f
+Icon=tm-notes
 Terminal=false
 Categories=Office;Utility;
+MimeType=application/x-tm-notes;
 StartupWMClass=tm-notes
