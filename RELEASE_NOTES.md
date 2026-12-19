@@ -1,12 +1,12 @@
-## Novedades de T&M Notes v0.15.1
+## T&M Notes v0.15.2 beta
 
-- Ícono personalizado para la aplicación y sus paquetes.
-- Inicio sin terminal.
-- Apertura de cuadernos `.mdfz` desde el explorador de archivos.
-- Interfaz minimalista con animaciones y transiciones.
-- Eliminación de notas y carpetas con Supr y confirmación.
-- Modo oscuro y botón de ajustes.
-- Menús contextuales personalizados.
+Esta beta introduce una nueva experiencia de escritura inspirada en el prototipo de papel sepia.
+
+- Diseño de cuaderno con tonos cálidos, bordes suaves y modo oscuro.
+- Markdown con formato inmediato en el mismo editor. Incluye títulos, negritas, cursivas, código, citas, listas, tareas, enlaces, etiquetas y texto resaltado.
+- El cursor se desplaza suavemente al escribir.
+- Tipografías EB Garamond, IM Fell English y Hanken Grotesk incluidas.
+- Transiciones al pasar el puntero por controles y seleccionar notas.
 
 ## Instaladores
 
@@ -15,5 +15,3 @@
 - Linux Debian/Ubuntu amd64 (.deb)
 
 Los paquetes de Windows y macOS no están firmados digitalmente y pueden mostrar advertencias del sistema.
-
-La compilación incluye pruebas de apertura de cuadernos y de carpetas anidadas.

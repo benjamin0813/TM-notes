@@ -1,16 +1,7 @@
 name: Build installers
 
 on:
-  push:
-    branches: [main]
-    paths: [RELEASE_NOTES.md]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish installers as a pre-release
-        type: boolean
-        default: false
-        required: true
 
 permissions:
   contents: read
@@ -98,30 +89,3 @@ jobs:
           name: installer-linux
           path: target/*.deb
           if-no-files-found: error
-
-  publish:
-    name: Publish pre-release
-    if: ${{ github.event_name == 'push' || inputs.publish }}
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: release
-      - name: Publish installers
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)"
-          gh release create "v$version" \
-            release/installer-windows/*.msi \
-            release/installer-macos/*.dmg \
-            release/installer-linux/*.deb \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "T&M Notes v$version" --notes-file RELEASE_NOTES.md

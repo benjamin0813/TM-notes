@@ -3,6 +3,8 @@ mod app;
 mod archive;
 mod model;
 mod brand;
+mod markdown;
+mod typography;
 mod open_events;
 
 use app::NotesApp;

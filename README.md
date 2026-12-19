@@ -10,6 +10,8 @@ Aplicación de escritorio hecha en Rust para crear y editar notas de texto y Mar
 - Guardar y abrir cuadernos `.mdfz` con todas sus notas y carpetas.
 - Buscar notas por título o contenido.
 - Guardar cambios pendientes antes de abrir otro archivo.
+- Formato Markdown inmediato en el editor, con títulos, énfasis, código, citas, listas, tareas y enlaces.
+- Apariencia de papel sepia, modo oscuro, tipografías incluidas y animaciones del cursor y los controles.
 
 ## Formatos
 
@@ -31,7 +33,7 @@ Requisitos: Rust y Cargo instalados.
 cargo run
 ```
 
-La aplicación usa `eframe/egui` para la interfaz y `rfd` para los diálogos de archivos.
+La aplicación usa `eframe/egui` para la interfaz y `rfd` para los diálogos de archivos. El editor conserva el texto Markdown original al guardar. Los delimitadores se muestran atenuados en la línea activa. Las fuentes incluidas y sus licencias se encuentran en `assets/fonts`.
 
 ## Instaladores
 

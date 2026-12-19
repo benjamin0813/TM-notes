@@ -3,22 +3,26 @@ use eframe::egui::{self, Align, Color32, FontFamily, FontId, Layout, RichText, S
 use std::{cell::Cell, collections::HashSet, path::{Path, PathBuf}};
 
 thread_local! { static DARK: Cell<bool> = const { Cell::new(false) }; }
-fn dark() -> bool { DARK.with(Cell::get) }
-fn ink() -> Color32 { if dark() { Color32::from_rgb(231, 232, 240) } else { Color32::from_rgb(39, 43, 53) } }
-fn muted() -> Color32 { if dark() { Color32::from_rgb(157, 163, 182) } else { Color32::from_rgb(112, 119, 135) } }
-fn accent() -> Color32 { if dark() { Color32::from_rgb(153, 140, 255) } else { Color32::from_rgb(102, 91, 214) } }
-fn canvas() -> Color32 { if dark() { Color32::from_rgb(24, 25, 34) } else { Color32::from_rgb(245, 246, 250) } }
-fn paper() -> Color32 { if dark() { Color32::from_rgb(35, 37, 49) } else { Color32::WHITE } }
-fn soft() -> Color32 { if dark() { Color32::from_rgb(51, 49, 72) } else { Color32::from_rgb(233, 231, 250) } }
-fn error_color() -> Color32 { if dark() { Color32::from_rgb(255, 135, 140) } else { Color32::from_rgb(179, 60, 65) } }
+pub(crate) fn dark() -> bool { DARK.with(Cell::get) }
+pub(crate) fn ink() -> Color32 { if dark() { Color32::from_rgb(239, 230, 210) } else { Color32::from_rgb(17, 17, 17) } }
+pub(crate) fn muted() -> Color32 { if dark() { Color32::from_rgb(154, 140, 114) } else { Color32::from_rgb(107, 93, 68) } }
+pub(crate) fn accent() -> Color32 { if dark() { Color32::from_rgb(201, 162, 115) } else { Color32::from_rgb(90, 61, 36) } }
+pub(crate) fn canvas() -> Color32 { if dark() { Color32::from_rgb(28, 24, 18) } else { Color32::from_rgb(234, 223, 198) } }
+pub(crate) fn paper() -> Color32 { if dark() { Color32::from_rgb(38, 33, 26) } else { Color32::from_rgb(243, 234, 211) } }
+fn sidebar() -> Color32 { if dark() { Color32::from_rgb(21, 18, 13) } else { Color32::from_rgb(224, 211, 180) } }
+fn border() -> Color32 { if dark() { Color32::from_rgb(58, 51, 38) } else { Color32::from_rgb(205, 191, 155) } }
+pub(crate) fn soft() -> Color32 { if dark() { Color32::from_rgb(59, 47, 33) } else { Color32::from_rgb(226, 211, 178) } }
+fn error_color() -> Color32 { if dark() { Color32::from_rgb(255, 155, 143) } else { Color32::from_rgb(159, 54, 39) } }
 fn apply_theme(ctx: &egui::Context, is_dark: bool) {
     DARK.with(|v| v.set(is_dark));
     let mut style = (*ctx.style()).clone();
+    style.override_font_id = Some(crate::markdown::ui_font(15.0));
     style.spacing.item_spacing = Vec2::new(10.0, 10.0);
     style.visuals = if is_dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     style.visuals.panel_fill = canvas();
     style.visuals.window_fill = paper();
-    style.visuals.selection.bg_fill = accent().gamma_multiply(0.55);
+    style.visuals.override_text_color = Some(ink());
+    style.visuals.selection.bg_fill = accent().gamma_multiply(0.45);
     style.visuals.widgets.inactive.bg_fill = soft();
     style.visuals.widgets.hovered.bg_fill = soft();
     ctx.set_style(style);
@@ -40,22 +44,27 @@ pub struct NotesApp {
     settings_open: bool,
     delete_item: Option<Item>,
     pending_path: Option<PathBuf>,
+    caret: Option<egui::Pos2>,
+    cursor_char: usize,
+    caret_changed: f64,
 }
 impl NotesApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let dark_mode = read_dark_mode();
+        crate::typography::install(&cc.egui_ctx);
         apply_theme(&cc.egui_ctx, dark_mode);
         crate::open_events::install(cc.egui_ctx.clone());
         let mut workspace = Workspace::new("Autor/a");
         let id = workspace.add_note("Bienvenido/a", None);
         if let Some(note) = workspace.note_mut(&id) {
-            note.body = "# Tu espacio para escribir\n\nCrea notas y organízalas en carpetas. Guarda tu cuaderno como .mdfz.".to_owned();
+            note.body = "# Tu espacio para escribir\n\nEscribe **negritas**, *cursivas* y `código` directamente en la página.\n\n> Tus notas se formatean mientras escribes.\n\n- [ ] Crea tu primera nota\n- [ ] Guarda tu cuaderno como .mdfz".to_owned();
         }
         let mut app = Self {
             workspace, selected_note: Some(id), selected_folder: None, current_path: None,
             search_query: String::new(), dirty: false, confirm_open: false,
             status: "Listo para escribir".to_owned(), error: None,
             dark_mode, settings_open: false, delete_item: None, pending_path: None,
+            caret: None, cursor_char: 0, caret_changed: 0.0,
         };
         if let Some(path) = std::env::args_os().nth(1).map(PathBuf::from) { app.request_path(path); }
         app
@@ -218,6 +227,8 @@ impl NotesApp {
     }
 
     fn select_note(&mut self, id: String) {
+        self.caret = None;
+        self.cursor_char = 0;
         self.selected_folder = self
             .workspace
             .note(&id)
@@ -231,7 +242,7 @@ impl NotesApp {
             egui::Frame::new().fill(paper()).inner_margin(egui::Margin::symmetric(22, 12))
         ).show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new("T&M").size(22.0).strong().color(accent()));
+                ui.label(RichText::new("T&M").font(crate::markdown::display_font(24.0)).color(accent()));
                 ui.label(RichText::new("NOTES").size(12.0).strong().color(ink()));
                 ui.add_space(12.0);
                 ui.label(RichText::new(self.current_path.as_deref().map(file_name).unwrap_or("Cuaderno sin guardar")).size(13.0).color(muted()));
@@ -253,7 +264,7 @@ impl NotesApp {
     fn show_sidebar(&mut self, ctx: &egui::Context) {
         let mut action = None;
         egui::SidePanel::left("sidebar").exact_width(272.0).resizable(false).frame(
-            egui::Frame::new().fill(paper()).inner_margin(egui::Margin::symmetric(18, 18))
+            egui::Frame::new().fill(sidebar()).stroke(Stroke::new(1.0, border())).inner_margin(egui::Margin::symmetric(18, 18))
         ).show(ctx, |ui| {
             ui.label(RichText::new("BIBLIOTECA").size(11.0).strong().color(muted()));
             ui.add_space(8.0);
@@ -292,115 +303,97 @@ impl NotesApp {
         }
     }
     fn show_editor(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(canvas())
-                    .inner_margin(egui::Margin::symmetric(24, 20)),
-            )
-            .show(ctx, |ui| {
-                if let Some(note_id) = self.selected_note.clone() {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(canvas())
+            .inner_margin(egui::Margin::symmetric(26, 18))).show(ctx, |ui| {
+            let selected = self.selected_note.clone();
+            let sheet_height = (ui.available_height() - 38.0).max(140.0);
+            egui::Frame::new().fill(paper()).stroke(Stroke::new(1.0, border()))
+                .corner_radius(18).inner_margin(egui::Margin::symmetric(34, 24)).show(ui, |ui| {
+                ui.set_min_height((sheet_height - 48.0).max(90.0));
+                ui.set_min_width((ui.available_width()).max(1.0));
+                if let Some(id) = selected.as_deref() {
+                    let editable_title = self.current_path.as_deref().is_none_or(is_mdfz);
                     let mut changed = false;
-                    if let Some(note) = self.workspace.note_mut(&note_id) {
+                    if let Some(note) = self.workspace.note_mut(id) {
                         ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(
-                                    if self.current_path.as_deref().is_some_and(is_mdfz) {
-                                        "CUADERNO MDFZ"
-                                    } else {
-                                        "DOCUMENTO"
-                                    },
-                                )
-                                .size(11.0)
-                                .strong()
-                                .color(accent()),
-                            );
+                            ui.label(RichText::new(if self.current_path.as_deref().is_some_and(is_mdfz) { "CUADERNO MDFZ" } else { "DOCUMENTO" })
+                                .font(crate::markdown::ui_font(12.0)).color(accent()));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new(if note.body.is_empty() {
-                                        "Vacío"
-                                    } else {
-                                        "Markdown / texto"
-                                    })
-                                    .size(12.0)
-                                    .color(muted()),
-                                );
+                                let words = note.body.split_whitespace().count();
+                                ui.label(RichText::new(if words == 1 { "1 palabra".to_owned() } else { format!("{words} palabras") })
+                                    .font(crate::markdown::ui_font(13.0)).color(muted()));
                             });
                         });
-                        ui.add_space(16.0);
-                        if self.current_path.as_deref().is_none_or(is_mdfz) {
-                            changed |= ui
-                                .add(
-                                    egui::TextEdit::singleline(&mut note.title)
-                                        .font(FontId::new(28.0, FontFamily::Proportional))
-                                        .text_color(ink())
-                                        .hint_text("Título de la nota")
-                                        .frame(false),
-                                )
-                                .changed();
+                        ui.add_space(12.0);
+                        if editable_title {
+                            changed |= ui.add(egui::TextEdit::singleline(&mut note.title)
+                                .font(crate::markdown::display_font(38.0)).text_color(ink())
+                                .hint_text("Sin título").desired_width(f32::INFINITY).frame(false)).changed();
                         } else {
-                            ui.label(RichText::new(&note.title).size(28.0).strong().color(ink()));
+                            ui.label(RichText::new(&note.title).font(crate::markdown::display_font(38.0)).color(ink()));
                         }
-                        ui.add_space(14.0);
-                        egui::Frame::new()
-                            .fill(paper())
-                            .corner_radius(egui::CornerRadius::same(18))
-                            .inner_margin(egui::Margin {
-                                left: 26,
-                                right: 26,
-                                top: 22,
-                                bottom: 22,
-                            })
-                            .show(ui, |ui| {
-                                let editor = egui::TextEdit::multiline(&mut note.body)
-                                    .font(FontId::new(16.0, FontFamily::Proportional))
-                                    .text_color(ink())
-                                    .hint_text("Empieza a escribir…")
-                                    .desired_width(f32::INFINITY)
-                                    .desired_rows(24)
-                                    .frame(false);
-                                changed |= ui.add_sized(ui.available_size(), editor).changed();
-                            });
+                        ui.add_space(8.0);
+                        let cursor_char = self.cursor_char;
+                        let mut layouter = |ui: &egui::Ui, text: &str, width: f32| {
+                            let job = crate::markdown::layout(text, width, cursor_char);
+                            ui.fonts(|fonts| fonts.layout_job(job))
+                        };
+                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                            let output = ui.scope(|ui| {
+                                ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
+                                egui::TextEdit::multiline(&mut note.body).id_salt(("paper-editor", id))
+                                    .font(crate::markdown::body_font(21.0)).text_color(ink())
+                                    .hint_text("Empieza a escribir…").desired_width(f32::INFINITY)
+                                    .desired_rows(12).frame(false).layouter(&mut layouter).show(ui)
+                            }).inner;
+                            changed |= output.response.changed();
+                            if output.response.has_focus() {
+                                if let Some(range) = output.cursor_range {
+                                    let index = range.primary.ccursor.index;
+                                    let now = ui.input(|i| i.time);
+                                    if index != self.cursor_char || output.response.changed() {
+                                        self.cursor_char = index;
+                                        self.caret_changed = now;
+                                        ui.ctx().request_repaint();
+                                    }
+                                    if range.primary.ccursor.index == range.secondary.ccursor.index {
+                                        let rect = output.galley.pos_from_cursor(&range.primary).translate(output.galley_pos.to_vec2());
+                                        let target = rect.min;
+                                        let previous = self.caret.unwrap_or(target);
+                                        let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.05);
+                                        let distance = previous.distance(target);
+                                        let pos = if distance > 90.0 || (previous.y-target.y).abs() > rect.height() * 1.5 {
+                                            target
+                                        } else { previous.lerp(target, 1.0 - (-dt * 32.0).exp()) };
+                                        self.caret = Some(pos);
+                                        let elapsed = (now - self.caret_changed).max(0.0);
+                                        if elapsed < 0.8 || elapsed % 1.1 < 0.8 {
+                                            ui.painter().with_clip_rect(output.text_clip_rect).line_segment(
+                                                [pos, pos + egui::vec2(0.0, rect.height())], Stroke::new(2.0, accent()));
+                                        }
+                                        if distance > 0.35 { ui.ctx().request_repaint(); }
+                                        else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
+                                    } else { self.caret = None; }
+                                }
+                            } else { self.caret = None; }
+                        });
                     }
-                    if changed {
+                    if changed { self.dirty = true; }
+                } else { self.empty_state(ui); }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if self.current_path.as_deref().is_none_or(is_mdfz) {
+                    ui.label(RichText::new("CREADOR").font(crate::markdown::ui_font(12.0)).color(muted()));
+                    if ui.add(egui::TextEdit::singleline(&mut self.workspace.creator).desired_width(150.0).frame(false)).changed() {
                         self.dirty = true;
                     }
-                } else {
-                    self.empty_state(ui);
                 }
-
-                ui.add_space(12.0);
-                ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                    ui.horizontal(|ui| {
-                        if self.current_path.as_deref().is_none_or(is_mdfz) {
-                            ui.label(RichText::new("CREADOR").size(10.0).strong().color(muted()));
-                            let creator = ui.add(
-                                egui::TextEdit::singleline(&mut self.workspace.creator)
-                                    .font(FontId::new(12.0, FontFamily::Proportional))
-                                    .desired_width(180.0)
-                                    .frame(false),
-                            );
-                            if creator.changed() {
-                                self.dirty = true;
-                            }
-                        } else {
-                            ui.label(
-                                RichText::new("El creador solo se guarda en .mdfz")
-                                    .size(11.0)
-                                    .color(muted()),
-                            );
-                        }
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(self.status.as_str())
-                                    .size(11.0)
-                                    .family(FontFamily::Monospace)
-                                    .color(muted()),
-                            );
-                        });
-                    });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new(&self.status).font(crate::markdown::ui_font(12.0)).color(muted()));
                 });
             });
+        });
     }
 
     fn empty_state(&mut self, ui: &mut egui::Ui) {
@@ -573,20 +566,28 @@ fn menu_entry(ui: &mut egui::Ui, glyph: Icon, label: &str) -> bool {
     clicked
 }
 fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
-    let width = label.chars().count() as f32 * 7.2 + 46.0;
+    let width = label.chars().count() as f32 * 7.5 + 46.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
     let hover = ui.ctx().animate_bool(response.id.with("hover"), response.hovered());
     let fill = if primary { blend(accent(), accent().gamma_multiply(0.85), hover) }
         else { blend(Color32::TRANSPARENT, soft(), hover) };
-    ui.painter()
-        .rect_filled(rect, egui::CornerRadius::same(12), fill);
-    let color = if primary { Color32::WHITE } else { ink() };
-    paint_icon(ui, glyph, rect.left_top() + Vec2::new(13.0, 11.0), color);
+    let radius = egui::CornerRadius::same(18);
+    ui.painter().rect_filled(rect, radius, fill);
+    if !primary && hover > 0.01 {
+        ui.painter().rect_stroke(rect, radius, Stroke::new(hover, border()), egui::StrokeKind::Inside);
+    }
+    let color = if primary { if dark() { canvas() } else { paper() } } else { ink() };
+    let shift = match glyph {
+        Icon::Open => Vec2::new(3.0 * hover, 0.0),
+        Icon::Plus => Vec2::new(0.0, -2.0 * hover),
+        _ => Vec2::ZERO,
+    };
+    paint_icon(ui, glyph, rect.left_top() + Vec2::new(13.0, 11.0) + shift, color);
     ui.painter().text(
         rect.left_center() + Vec2::new(33.0, 0.0),
         egui::Align2::LEFT_CENTER,
         label,
-        FontId::new(13.0, FontFamily::Proportional),
+        crate::markdown::ui_font(15.0),
         color,
     );
     response.clicked()
