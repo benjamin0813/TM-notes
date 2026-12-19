@@ -1,0 +1,37 @@
+name: Publish separate pre-release
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-pre.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Publish v0.15.2 pre-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish separate pre-release from beta installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          beta="v0.15.2-beta"
+          pre="v0.15.2-pre"
+          if gh release view "$pre" >/dev/null 2>&1; then
+            echo "The pre-release already exists."
+            exit 0
+          fi
+          source_sha="$(gh api "repos/$GH_REPO/git/ref/tags/$beta" --jq '.object.sha')"
+          mkdir -p release
+          gh release download "$beta" --pattern '*.msi' --pattern '*.dmg' --pattern '*.deb' --dir release
+          test "$(find release -type f | wc -l)" -eq 3
+          gh release view "$beta" --json body --jq '.body' > notes.md
+          printf '\n\nEsta publicación pre-release utiliza los mismos instaladores que v0.15.2-beta.\n' >> notes.md
+          gh release create "$pre" release/* --target "$source_sha" --prerelease \
+            --title "T&M Notes v0.15.2 pre-release" --notes-file notes.md
