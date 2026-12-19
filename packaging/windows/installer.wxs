@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="T&amp;M Notes" Manufacturer="T&amp;M" Version="$(var.Version)"
+           UpgradeCode="8DB84213-59A6-42DC-92C0-492D57BDA602" Scope="perMachine">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of T&amp;M Notes is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="T&amp;M Notes">
+        <Component Id="Application" Guid="34CD1540-55E6-4F01-81CA-2D5BC68FA52B">
+          <File Id="AppExe" Source="$(var.AppExe)" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenu" Name="T&amp;M Notes">
+        <Component Id="MenuShortcut" Guid="BC82D056-C8EA-4B90-9DB4-C9E818D29555">
+          <Shortcut Id="StartMenuShortcut" Name="T&amp;M Notes" Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+          <RemoveFolder Id="RemoveAppMenu" On="uninstall" />
+          <RegistryValue Root="HKLM" Key="Software\T&amp;M Notes" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="Main" Title="T&amp;M Notes" Level="1">
+      <ComponentRef Id="Application" />
+      <ComponentRef Id="MenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>
