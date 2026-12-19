@@ -93,3 +93,29 @@ jobs:
           path: target/*.deb
           if-no-files-found: error
 
+
+  publish:
+    name: Update pre-release installers
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+      - name: Publish pre-release only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v0.15.2-pre"
+          gh release upload "$tag" release/installer-windows/*.msi \
+            release/installer-macos/*.dmg release/installer-linux/*.deb --clobber
+          gh release edit "$tag" --prerelease --notes-file RELEASE_NOTES.md
+          gh api "repos/$GH_REPO/git/refs/tags/$tag" --method PATCH \
+            -f "sha=$GITHUB_SHA" -F force=true

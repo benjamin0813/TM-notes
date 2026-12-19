@@ -349,6 +349,11 @@ impl NotesApp {
                             }).inner;
                             ui.painter().set(code_layer, egui::Shape::Vec(crate::markdown::code_shapes(
                                 &output.galley, output.galley_pos, output.text_clip_rect, output.response.rect.width())));
+                            let code_cursor = if output.response.has_focus() {
+                                output.cursor_range.map_or(usize::MAX, |range| range.primary.ccursor.index)
+                            } else { usize::MAX };
+                            crate::markdown::code_controls(ui, &output.galley, output.galley_pos,
+                                output.text_clip_rect, output.response.rect.width(), output.response.id, code_cursor);
                             changed |= output.response.changed();
                             if output.response.has_focus() {
                                 if let Some(range) = output.cursor_range {

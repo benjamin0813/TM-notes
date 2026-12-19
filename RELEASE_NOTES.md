@@ -1,6 +1,6 @@
-## T&M Notes v0.15.2 beta
+## T&M Notes v0.15.2 pre-release
 
-Esta beta introduce una nueva experiencia de escritura inspirada en el prototipo de papel sepia.
+Esta versión introduce una nueva experiencia de escritura inspirada en el prototipo de papel sepia.
 
 - Diseño de cuaderno con tonos cálidos, bordes suaves y modo oscuro.
 - Markdown con formato inmediato en el mismo editor. Incluye títulos, negritas, cursivas, código, citas, listas, tareas, enlaces, etiquetas y texto resaltado.
@@ -20,9 +20,15 @@ Compilación de la beta para los tres sistemas de escritorio.
 
 Los instaladores se generan automáticamente para Windows, macOS y Linux.
 
-### Ajustes visuales de la beta
+### Ajustes visuales de la pre-release
 
 - Código en línea con fondos redondeados ajustados a la tipografía y bloques de código con fondo continuo.
 - Nuevo icono de cuaderno en tonos sepia para la aplicación y los instaladores.
 - Botón Nueva nota con icono centrado y separación uniforme.
 - Ajustes utiliza un engranaje y la opción de renombrar utiliza un icono de nota.
+
+### Editor de código
+
+- Código en línea con tamaño y alineación vertical ajustados al texto.
+- Bloques con cabecera que muestra el lenguaje, botón Copiar y cierre en su propia línea.
+- El botón copia el contenido del bloque sin los delimitadores de Markdown.
