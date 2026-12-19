@@ -32,3 +32,8 @@ Los instaladores se generan automáticamente para Windows, macOS y Linux.
 - Código en línea con tamaño y alineación vertical ajustados al texto.
 - Bloques con cabecera que muestra el lenguaje, botón Copiar y cierre en su propia línea.
 - El botón copia el contenido del bloque sin los delimitadores de Markdown.
+
+### Ajuste de tamaño y alineación
+
+- Código en línea desplazado ópticamente hacia abajo para alinearse con el texto de la nota.
+- Fuente y altura de línea de los bloques de código reducidas.

@@ -4,6 +4,8 @@ use crate::app::{ink, muted, accent, soft, dark};
 pub fn body_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond".into())) }
 pub fn display_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("fell".into())) }
 pub fn ui_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("hanken".into())) }
+fn inline_code_font() -> FontId { FontId::new(13.0, FontFamily::Name("code-inline".into())) }
+fn block_code_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("code-block".into())) }
 fn bold(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond-bold".into())) }
 fn italic(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond-italic".into())) }
 fn base() -> TextFormat {
@@ -73,7 +75,7 @@ fn inline(job: &mut LayoutJob, s: &str, fmt: &TextFormat, active: bool, depth: u
                     "*" | "_" => inner.font_id = italic(size),
                     "~~" => inner.strikethrough = Stroke::new(1.0, muted()),
                     "==" => inner.background = if dark() { Color32::from_rgb(91, 70, 28) } else { Color32::from_rgb(235, 210, 143) },
-                    "`" => { inner.font_id = FontId::new(15.0, FontFamily::Monospace); /* Rounded code backgrounds are painted behind the editor. */ }
+                    "`" => { inner.font_id = inline_code_font(); /* Rounded code backgrounds are painted behind the editor. */ }
                     _ => {}
                 }
                 put(job, delim, &marker(active, fmt));
@@ -90,7 +92,7 @@ fn inline(job: &mut LayoutJob, s: &str, fmt: &TextFormat, active: bool, depth: u
         }
         if rest.starts_with('<') {
             if let Some(end) = rest.find('>') {
-                let mut tag = fmt.clone(); tag.color = accent(); tag.font_id = FontId::new(15.0, FontFamily::Monospace);
+                let mut tag = fmt.clone(); tag.color = accent(); tag.font_id = inline_code_font();
                 put(job, &rest[..=end], &tag); i += end+1; continue;
             }
         }
@@ -149,7 +151,7 @@ fn line(job: &mut LayoutJob, s: &str, active: bool) {
         put(job, trimmed, &marker(active, &f)); return;
     }
     if indent.len() >= 4 || indent.contains('\t') {
-        f.font_id = FontId::new(16.5, FontFamily::Monospace);
+        f.font_id = block_code_font(13.5);
     }
     inline(job, trimmed, &f, active, 0);
 }
@@ -207,7 +209,7 @@ pub fn code_blocks(s: &str) -> Vec<CodeBlock<'_>> {
 }
 
 fn block_format(size: f32, height: f32) -> TextFormat {
-    TextFormat { font_id: FontId::new(size, FontFamily::Monospace), color: ink(),
+    TextFormat { font_id: block_code_font(size), color: ink(),
         line_height: Some(height), valign: Align::Center, ..Default::default() }
 }
 
@@ -222,10 +224,10 @@ pub fn layout(s: &str, width: f32, cursor_char: usize) -> LayoutJob {
         let mut newline = base();
         if let Some(block) = blocks.iter().find(|b| offset >= b.header && offset <= b.footer.unwrap_or(b.footer_end)) {
             if offset == block.header || Some(offset) == block.footer {
-                newline.line_height = Some(if offset == block.header { 38.0 } else { 26.0 });
+                newline.line_height = Some(if offset == block.header { 32.0 } else { 22.0 });
                 job.append(raw, 12.0, marker(n == active_line, &newline));
             } else {
-                newline = block_format(16.0, 27.0);
+                newline = block_format(13.5, 23.0);
                 job.append(raw, 12.0, newline.clone());
             }
         } else {
@@ -288,9 +290,9 @@ pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, 
         };
         for glyph in &row.glyphs {
             let format = &galley.job.sections[glyph.section_index as usize].format;
-            if format.font_id.family == FontFamily::Monospace && format.font_id.size == 15.0 {
-                let center = glyph.pos.y - glyph.font_ascent + glyph.font_height * 0.5 + 1.0;
-                let height = glyph.font_height * 0.85;
+            if matches!(&format.font_id.family, FontFamily::Name(name) if name.as_ref() == "code-inline") {
+                let center = glyph.pos.y - glyph.font_ascent + glyph.font_height * 0.5 + 3.0;
+                let height = glyph.font_height * 0.88;
                 let r = egui::Rect::from_min_max(egui::pos2(glyph.pos.x, center-height*0.5),
                     egui::pos2(glyph.max_x(), center+height*0.5));
                 run = Some(run.map_or(r, |previous| previous.union(r)));
@@ -315,8 +317,8 @@ pub fn code_controls(ui: &mut egui::Ui, galley: &egui::Galley, origin: egui::Pos
             }
             if width >= 140.0 {
                 let button = egui::Rect::from_min_max(
-                    egui::pos2(header.right()-79.0, header.center().y-13.0),
-                    egui::pos2(header.right()-8.0, header.center().y+13.0));
+                    egui::pos2(header.right()-79.0, header.center().y-11.0),
+                    egui::pos2(header.right()-8.0, header.center().y+11.0));
                 let visible = button.intersect(clip);
                 if visible.is_positive() {
                     let id = editor_id.with(("copy-code", block.header));

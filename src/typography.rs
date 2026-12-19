@@ -1,4 +1,4 @@
-use eframe::egui::{self, FontData, FontDefinitions, FontFamily};
+use eframe::egui::{self, FontData, FontDefinitions, FontFamily, FontTweak};
 
 pub fn install(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
@@ -15,6 +15,17 @@ pub fn install(ctx: &egui::Context) {
         let mut family = vec![(*name).to_owned()];
         family.extend(fallback.iter().cloned());
         fonts.families.insert(FontFamily::Name((*name).into()), family);
+    }
+    // Separate font instances allow optical alignment without moving other monospace text.
+    let mono_family = fonts.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
+    if let Some(data) = mono_family.first().and_then(|name| fonts.font_data.get(name)).cloned() {
+        for (name, offset) in [("code-inline", 3.0), ("code-block", 1.0)] {
+            let adjusted = (*data).clone().tweak(FontTweak { y_offset: offset, ..Default::default() });
+            fonts.font_data.insert(name.to_owned(), adjusted.into());
+            let mut family = vec![name.to_owned()];
+            family.extend(mono_family.iter().cloned());
+            fonts.families.insert(FontFamily::Name(name.into()), family);
+        }
     }
     ctx.set_fonts(fonts);
 }
