@@ -19,3 +19,10 @@ Los paquetes de Windows y macOS no están firmados digitalmente y pueden mostrar
 Compilación de la beta para los tres sistemas de escritorio.
 
 Los instaladores se generan automáticamente para Windows, macOS y Linux.
+
+### Ajustes visuales de la beta
+
+- Código en línea con fondos redondeados ajustados a la tipografía y bloques de código con fondo continuo.
+- Nuevo icono de cuaderno en tonos sepia para la aplicación y los instaladores.
+- Botón Nueva nota con icono centrado y separación uniforme.
+- Ajustes utiliza un engranaje y la opción de renombrar utiliza un icono de nota.

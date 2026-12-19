@@ -339,6 +339,7 @@ impl NotesApp {
                             ui.fonts(|fonts| fonts.layout_job(job))
                         };
                         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                            let code_layer = ui.painter().add(egui::Shape::Noop);
                             let output = ui.scope(|ui| {
                                 ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
                                 egui::TextEdit::multiline(&mut note.body).id_salt(("paper-editor", id))
@@ -346,6 +347,8 @@ impl NotesApp {
                                     .hint_text("Empieza a escribir…").desired_width(f32::INFINITY)
                                     .desired_rows(12).frame(false).layouter(&mut layouter).show(ui)
                             }).inner;
+                            ui.painter().set(code_layer, egui::Shape::Vec(crate::markdown::code_shapes(
+                                &output.galley, output.galley_pos, output.text_clip_rect, output.response.rect.width())));
                             changed |= output.response.changed();
                             if output.response.has_focus() {
                                 if let Some(range) = output.cursor_range {
@@ -530,7 +533,7 @@ fn render_tree(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, q
             if menu_entry(ui, Icon::Plus, "Nueva nota") { *action = Some(TreeAction::NewNote(id.clone())); }
             if menu_entry(ui, Icon::Folder, "Nueva subcarpeta") { *action = Some(TreeAction::NewFolder(id.clone())); }
             ui.separator();
-            if menu_entry(ui, Icon::Settings, "Seleccionar / renombrar") { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
+            if menu_entry(ui, Icon::Note, "Seleccionar / renombrar") { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
             if menu_entry(ui, Icon::Trash, "Eliminar") { *action = Some(TreeAction::Delete(Item::Folder(id.clone()))); }
         });
     }
@@ -566,7 +569,8 @@ fn menu_entry(ui: &mut egui::Ui, glyph: Icon, label: &str) -> bool {
     clicked
 }
 fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
-    let width = label.chars().count() as f32 * 7.5 + 46.0;
+    let label_width = ui.fonts(|fonts| fonts.layout_no_wrap(label.to_owned(), crate::markdown::ui_font(15.0), ink()).size().x);
+    let width = label_width + 48.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
     let hover = ui.ctx().animate_bool(response.id.with("hover"), response.hovered());
     let fill = if primary { blend(accent(), accent().gamma_multiply(0.85), hover) }
@@ -577,14 +581,10 @@ fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> 
         ui.painter().rect_stroke(rect, radius, Stroke::new(hover, border()), egui::StrokeKind::Inside);
     }
     let color = if primary { if dark() { canvas() } else { paper() } } else { ink() };
-    let shift = match glyph {
-        Icon::Open => Vec2::new(3.0 * hover, 0.0),
-        Icon::Plus => Vec2::new(0.0, -2.0 * hover),
-        _ => Vec2::ZERO,
-    };
-    paint_icon(ui, glyph, rect.left_top() + Vec2::new(13.0, 11.0) + shift, color);
+    let icon_center = rect.left_center() + Vec2::new(17.0, 0.0);
+    paint_icon(ui, glyph, icon_center - Vec2::splat(7.0), color);
     ui.painter().text(
-        rect.left_center() + Vec2::new(33.0, 0.0),
+        rect.left_center() + Vec2::new(34.0, 0.0),
         egui::Align2::LEFT_CENTER,
         label,
         crate::markdown::ui_font(15.0),
@@ -651,9 +651,18 @@ fn paint_icon(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color: Color32) {
             line([4.0, 10.0], [10.0, 10.0]);
         }
         Icon::Settings => {
-            painter.circle_stroke(origin + Vec2::new(7.0, 7.0), 4.5, stroke);
-            painter.circle_stroke(origin + Vec2::new(7.0, 7.0), 1.7, stroke);
-            for (a,b) in [([7.0,0.0],[7.0,2.0]),([7.0,12.0],[7.0,14.0]),([0.0,7.0],[2.0,7.0]),([12.0,7.0],[14.0,7.0])] { line(a,b); }
+            let center = origin + Vec2::splat(7.0);
+            let mut points = Vec::with_capacity(32);
+            for tooth in 0..8 {
+                for (offset, radius) in [(0.0_f32, 5.2_f32), (0.22, 7.0), (0.55, 7.0), (0.78, 5.2)] {
+                    let angle = (tooth as f32 + offset) * std::f32::consts::TAU / 8.0;
+                    points.push(center + Vec2::angled(angle) * radius);
+                }
+            }
+            for i in 0..points.len() {
+                painter.line_segment([points[i], points[(i + 1) % points.len()]], Stroke::new(1.35, color));
+            }
+            painter.circle_stroke(center, 2.25, Stroke::new(1.35, color));
         }
         Icon::Trash => {
             line([2.0,4.0],[13.0,4.0]); line([5.0,2.0],[10.0,2.0]);

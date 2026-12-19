@@ -2,7 +2,7 @@ name: Build installers
 
 on:
   push:
-    branches: [main, 'codex/v0.15.2-beta']
+    branches: [main, 'codex/v0.15.2-beta', 'codex/v0.15.2-ui']
     paths: [RELEASE_NOTES.md]
   workflow_dispatch:
     inputs:
@@ -118,9 +118,16 @@ jobs:
         run: |
           set -euo pipefail
           version="$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)"
-          gh release create "v$version-beta" \
-            release/installer-windows/*.msi \
-            release/installer-macos/*.dmg \
-            release/installer-linux/*.deb \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "T&M Notes v$version beta" --notes-file RELEASE_NOTES.md
+          tag="v$version-beta"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/installer-windows/*.msi \
+              release/installer-macos/*.dmg release/installer-linux/*.deb --clobber
+            gh release edit "$tag" --prerelease --notes-file RELEASE_NOTES.md
+            gh api "repos/$GH_REPO/git/refs/tags/$tag" --method PATCH \
+              -f "sha=$GITHUB_SHA" -F force=true
+          else
+            gh release create "$tag" release/installer-windows/*.msi \
+              release/installer-macos/*.dmg release/installer-linux/*.deb \
+              --target "$GITHUB_SHA" --prerelease \
+              --title "T&M Notes v$version beta" --notes-file RELEASE_NOTES.md
+          fi

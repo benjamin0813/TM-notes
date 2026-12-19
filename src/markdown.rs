@@ -73,7 +73,7 @@ fn inline(job: &mut LayoutJob, s: &str, fmt: &TextFormat, active: bool, depth: u
                     "*" | "_" => inner.font_id = italic(size),
                     "~~" => inner.strikethrough = Stroke::new(1.0, muted()),
                     "==" => inner.background = if dark() { Color32::from_rgb(91, 70, 28) } else { Color32::from_rgb(235, 210, 143) },
-                    "`" => { inner.font_id = FontId::new(17.0, FontFamily::Monospace); inner.background = soft(); }
+                    "`" => { inner.font_id = FontId::new(17.0, FontFamily::Monospace); /* Rounded code backgrounds are painted behind the editor. */ }
                     _ => {}
                 }
                 put(job, delim, &marker(active, fmt));
@@ -114,8 +114,8 @@ fn line(job: &mut LayoutJob, s: &str, active: bool, fenced: &mut bool) {
         put(job, s, &marker(active, &f)); return;
     }
     if *fenced {
-        f.font_id = FontId::new(17.0, FontFamily::Monospace);
-        f.background = soft(); f.line_height = Some(27.0);
+        f.font_id = FontId::new(17.5, FontFamily::Monospace);
+        f.line_height = Some(29.0);
         put(job, s, &f); return;
     }
     put(job, indent, &f);
@@ -131,7 +131,6 @@ fn line(job: &mut LayoutJob, s: &str, active: bool, fenced: &mut bool) {
         let prefix = &trimmed[..trimmed.len()-rest.len()];
         put(job, prefix, &marker(active, &f));
         f.font_id = italic(21.0); f.color = muted();
-        f.background = soft();
         inline(job, rest, &f, active, 0); return;
     }
     if let Some(rest) = trimmed.strip_prefix("- [ ] ").or_else(|| trimmed.strip_prefix("- [x] ")).or_else(|| trimmed.strip_prefix("- [X] ")) {
@@ -159,7 +158,7 @@ fn line(job: &mut LayoutJob, s: &str, active: bool, fenced: &mut bool) {
         put(job, trimmed, &marker(active, &f)); return;
     }
     if indent.len() >= 4 || indent.contains('\t') {
-        f.font_id = FontId::new(17.0, FontFamily::Monospace); f.background = soft();
+        f.font_id = FontId::new(17.5, FontFamily::Monospace);
     }
     inline(job, trimmed, &f, active, 0);
 }
@@ -193,4 +192,51 @@ mod tests {
             assert_eq!(layout(s, 500.0, 0).text, s);
         }
     }
+}
+
+/// Paint compact, rounded code backgrounds using the actual glyph metrics.
+/// The editor retains every source character for selection and caret positioning.
+pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, width: f32) -> Vec<egui::Shape> {
+    let mut shapes = Vec::new();
+    let mut block: Option<egui::Rect> = None;
+    let flush = |block: &mut Option<egui::Rect>, shapes: &mut Vec<egui::Shape>| {
+        if let Some(rect) = block.take() {
+            let rect = rect.intersect(clip);
+            if rect.is_positive() { shapes.push(egui::Shape::rect_filled(rect, 8, soft())); }
+        }
+    };
+    for row in &galley.rows {
+        let mut run: Option<egui::Rect> = None;
+        let mut block_row = false;
+        for glyph in &row.glyphs {
+            let format = &galley.job.sections[glyph.section_index as usize].format;
+            let code = format.font_id.family == FontFamily::Monospace;
+            let is_block = code && format.font_id.size > 17.1;
+            block_row |= is_block;
+            if code && !is_block {
+                let center = glyph.pos.y - glyph.font_ascent + glyph.font_height * 0.5;
+                let height = glyph.font_height * 0.90;
+                let r = egui::Rect::from_min_max(
+                    egui::pos2(glyph.pos.x, center - height * 0.5),
+                    egui::pos2(glyph.max_x(), center + height * 0.5));
+                run = Some(run.map_or(r, |previous| previous.union(r)));
+            } else if let Some(r) = run.take() {
+                let r = r.expand2(egui::vec2(3.0, 1.0)).translate(origin.to_vec2()).intersect(clip);
+                if r.is_positive() { shapes.push(egui::Shape::rect_filled(r, 4, soft())); }
+            }
+        }
+        if let Some(r) = run.take() {
+            let r = r.expand2(egui::vec2(3.0, 1.0)).translate(origin.to_vec2()).intersect(clip);
+            if r.is_positive() { shapes.push(egui::Shape::rect_filled(r, 4, soft())); }
+        }
+        if row.glyphs.is_empty() && block.is_some() { block_row = true; }
+        if block_row {
+            let r = egui::Rect::from_min_max(
+                origin + egui::vec2(0.0, row.rect.top()),
+                origin + egui::vec2(width.max(1.0), row.rect.bottom()));
+            block = Some(block.map_or(r, |previous| previous.union(r)));
+        } else { flush(&mut block, &mut shapes); }
+    }
+    flush(&mut block, &mut shapes);
+    shapes
 }
