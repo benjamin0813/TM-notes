@@ -15,3 +15,5 @@ Esta beta introduce una nueva experiencia de escritura inspirada en el prototipo
 - Linux Debian/Ubuntu amd64 (.deb)
 
 Los paquetes de Windows y macOS no están firmados digitalmente y pueden mostrar advertencias del sistema.
+
+Compilación de la beta para los tres sistemas de escritorio.
