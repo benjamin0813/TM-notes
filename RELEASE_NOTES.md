@@ -15,3 +15,5 @@
 - Linux Debian/Ubuntu amd64 (.deb)
 
 Los paquetes de Windows y macOS no están firmados digitalmente y pueden mostrar advertencias del sistema.
+
+La compilación incluye pruebas de apertura de cuadernos y de carpetas anidadas.
