@@ -27,10 +27,6 @@ mod mac {
         let f: unsafe extern "C" fn(Id, Id) -> Id = std::mem::transmute(objc_msgSend as *const ());
         f(obj, sel(selector))
     }
-    unsafe fn send1(obj: Id, selector: &'static [u8], arg: Id) -> Id {
-        let f: unsafe extern "C" fn(Id, Id, Id) -> Id = std::mem::transmute(objc_msgSend as *const ());
-        f(obj, sel(selector), arg)
-    }
     unsafe fn indexed(obj: Id, index: isize) -> Id {
         let f: unsafe extern "C" fn(Id, Id, isize) -> Id = std::mem::transmute(objc_msgSend as *const ());
         f(obj, sel(b"descriptorAtIndex:\0"), index)

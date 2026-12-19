@@ -1,4 +1,4 @@
-use crate::{archive, model::{Note, Workspace}};
+use crate::{archive, model::Workspace};
 use eframe::egui::{self, Align, Color32, FontFamily, FontId, Layout, RichText, Sense, Stroke, Vec2};
 use std::{cell::Cell, collections::HashSet, path::{Path, PathBuf}};
 
@@ -136,14 +136,7 @@ impl NotesApp {
                 if self.selected_note.as_deref() == Some(&id) { self.selected_note = None; }
             }
             Item::Folder(id) => {
-                let mut ids = HashSet::from([id]);
-                loop {
-                    let before = ids.len();
-                    for f in &self.workspace.folders {
-                        if f.parent_id.as_ref().is_some_and(|p| ids.contains(p)) { ids.insert(f.id.clone()); }
-                    }
-                    if ids.len() == before { break; }
-                }
+                let ids = descendant_ids(&self.workspace, id);
                 self.workspace.notes.retain(|n| !n.folder_id.as_ref().is_some_and(|p| ids.contains(p)));
                 self.workspace.folders.retain(|f| !ids.contains(&f.id));
                 if self.selected_note.as_deref().is_some_and(|n| self.workspace.note(n).is_none()) { self.selected_note = None; }
@@ -264,7 +257,10 @@ impl NotesApp {
         ).show(ctx, |ui| {
             ui.label(RichText::new("BIBLIOTECA").size(11.0).strong().color(muted()));
             ui.add_space(8.0);
-            ui.add(egui::TextEdit::singleline(&mut self.search_query).hint_text("Buscar notas").desired_width(f32::INFINITY));
+            ui.horizontal(|ui| {
+                icon(ui, Icon::Search, muted());
+                ui.add(egui::TextEdit::singleline(&mut self.search_query).hint_text("Buscar notas"));
+            });
             ui.add_space(14.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
                 render_tree(ui, &self.workspace, None, &self.search_query,
@@ -716,4 +712,46 @@ fn file_name(path: &Path) -> &str {
     path.file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("archivo")
+}
+
+fn descendant_ids(workspace: &Workspace, root: String) -> HashSet<String> {
+    let mut ids = HashSet::from([root]);
+    loop {
+        let before = ids.len();
+        for folder in &workspace.folders {
+            if folder.parent_id.as_ref().is_some_and(|p| ids.contains(p)) { ids.insert(folder.id.clone()); }
+        }
+        if ids.len() == before { return ids; }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_folder_ids_exclude_siblings() {
+        let mut workspace = Workspace::new("Prueba");
+        let root = workspace.add_folder("Raíz", None);
+        let child = workspace.add_folder("Hija", Some(root.clone()));
+        let nested = workspace.add_folder("Nieta", Some(child.clone()));
+        let other = workspace.add_folder("Otra", None);
+        let ids = descendant_ids(&workspace, root.clone());
+        assert!(ids.contains(&root) && ids.contains(&child) && ids.contains(&nested));
+        assert!(!ids.contains(&other));
+    }
+
+    #[test]
+    fn opens_saved_notebook_with_nested_notes() {
+        let mut workspace = Workspace::new("Prueba");
+        let folder = workspace.add_folder("Carpeta", None);
+        let note = workspace.add_note("Nota", Some(folder));
+        workspace.note_mut(&note).unwrap().body = "Contenido".to_owned();
+        let path = std::env::temp_dir().join(format!("tm-notes-test-{}.mdfz", uuid::Uuid::new_v4()));
+        archive::save(&path, &workspace).unwrap();
+        let opened = open_workspace(&path, "Autor").unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(opened.1.as_deref(), Some(note.as_str()));
+        assert_eq!(opened.0.note(&note).unwrap().body, "Contenido");
+        assert_eq!(opened.0.folders.len(), 1);
+    }
 }
