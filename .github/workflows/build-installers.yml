@@ -1,6 +1,9 @@
 name: Build installers
 
 on:
+  push:
+    branches: [main]
+    paths: [RELEASE_NOTES.md]
   workflow_dispatch:
     inputs:
       publish:
@@ -98,7 +101,7 @@ jobs:
 
   publish:
     name: Publish pre-release
-    if: ${{ inputs.publish }}
+    if: ${{ github.event_name == 'push' || inputs.publish }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
