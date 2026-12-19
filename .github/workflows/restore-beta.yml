@@ -1,0 +1,51 @@
+name: Restore beta installers
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/restore-beta.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+  publish:
+    name: Restore beta release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: faa5129bd089e05b6b4b61d369227cc26b2e5600
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+      - name: Restore original beta and update pre-release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          beta="v0.15.2-beta"
+          gh release upload "$beta" release/installer-windows/*.msi \
+            release/installer-macos/*.dmg release/installer-linux/*.deb --clobber
+          gh release edit "$beta" --prerelease --notes-file RELEASE_NOTES.md
+          gh api "repos/$GH_REPO/git/refs/tags/$beta" --method PATCH \
+            -f "sha=faa5129bd089e05b6b4b61d369227cc26b2e5600" -F force=true
+          cat > pre-notes.md <<'NOTES'
+          ## T&M Notes v0.15.2 pre-release
+
+          Incluye las mejoras de la beta y los siguientes ajustes visuales.
+
+          - Nuevo icono de cuaderno en tonos sepia.
+          - Fondos redondeados y altura ajustada para el código en línea.
+          - Bloques de código con fondo continuo.
+          - Hover de Nueva nota con icono centrado y separación uniforme.
+          - Engranaje para Ajustes.
+
+          Instaladores para Windows, macOS y Linux.
+          NOTES
+          gh release edit v0.15.2-pre --prerelease --notes-file pre-notes.md
