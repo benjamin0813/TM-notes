@@ -17,3 +17,5 @@ Esta beta introduce una nueva experiencia de escritura inspirada en el prototipo
 Los paquetes de Windows y macOS no están firmados digitalmente y pueden mostrar advertencias del sistema.
 
 Compilación de la beta para los tres sistemas de escritorio.
+
+Los instaladores se generan automáticamente para Windows, macOS y Linux.
