@@ -914,18 +914,49 @@ pub(crate) fn motion(ui: &egui::Ui, id: egui::Id, on: bool, duration: f64, elast
 pub(crate) fn link_cursor(ui: &egui::Ui, response: &egui::Response) {
     if response.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
 }
+// Rounded, feathered light follows the pointer without hard rectangular edges.
 fn hover_light(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
     if amount <= 0.0 { return; }
     let p = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
-    let p = rect.clamp(p);
+    let radius = (rect.height()*0.5).min(18.0);
+    let half = rect.size()*0.5;
     let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(p, Color32::from_rgba_unmultiplied(61, 95, 181, (95.0*amount.clamp(0.0,1.0)) as u8));
-    for n in 0..=32 {
-        let angle = n as f32 * std::f32::consts::TAU / 32.0;
-        mesh.colored_vertex(p + Vec2::angled(angle)*77.0, Color32::TRANSPARENT);
-        if n > 0 { mesh.add_triangle(0, n, n+1); }
+    let (nx, ny) = (48u32, 16u32);
+    for y in 0..=ny {
+        for x in 0..=nx {
+            let v = Vec2::new(x as f32/nx as f32, y as f32/ny as f32);
+            let pos = rect.min + Vec2::new(v.x*rect.width(), v.y*rect.height());
+            let q = (pos-rect.center()).abs() - (half-Vec2::splat(radius));
+            let outside = Vec2::new(q.x.max(0.0), q.y.max(0.0)).length();
+            let sdf = outside + q.x.max(q.y).min(0.0) - radius;
+            let edge = (-sdf/1.5).clamp(0.0, 1.0);
+            let distance = pos.distance(p)/77.0;
+            let light = (1.0-distance).clamp(0.0, 1.0).powi(2) * edge;
+            mesh.colored_vertex(pos, Color32::from_rgba_unmultiplied(61, 95, 181,
+                (95.0*amount.clamp(0.0, 1.0)*light) as u8));
+            if x > 0 && y > 0 {
+                let i = y*(nx+1)+x;
+                mesh.add_triangle(i, i-1, i-(nx+1));
+                mesh.add_triangle(i-1, i-(nx+2), i-(nx+1));
+            }
+        }
     }
-    ui.painter().with_clip_rect(rect).add(egui::Shape::mesh(mesh));
+    ui.painter().with_clip_rect(ui.ctx().screen_rect()).add(egui::Shape::mesh(mesh));
+}
+
+// Layer soft rounded silhouettes from the outside inward to approximate a blurred shadow.
+fn button_shadow(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
+    let amount = amount.clamp(0.0, 1.0);
+    if amount <= 0.0 { return; }
+    let painter = ui.painter().with_clip_rect(ui.ctx().screen_rect());
+    let base = rect.translate(Vec2::new(0.0, 5.0*amount));
+    let radius = (rect.height()*0.5).min(18.0);
+    for n in (0..=14).rev() {
+        let t = n as f32 / 14.0;
+        let spread = (1.0+10.0*t)*amount;
+        let alpha = (10.0*amount*(1.0-t*0.88)) as u8;
+        painter.rect_filled(base.expand(spread), (radius+spread).round() as u8, Color32::from_black_alpha(alpha));
+    }
 }
 fn save_sweep(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) {
     let now = ui.input(|i| i.time);
@@ -1046,9 +1077,7 @@ fn chip_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let hover = motion(ui, response.id, response.hovered(), 0.6, true);
     let press = motion(ui, response.id.with("press"), response.is_pointer_button_down_on(), 0.3, true);
     let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(0.0, -3.0*hover), rect.size()*(1.0+0.08*hover-0.14*press));
-    if hover > 0.0 {
-        ui.painter().rect_filled(painted.expand(3.0*hover), 11, Color32::from_black_alpha((35.0*hover.min(1.0)) as u8));
-    }
+    button_shadow(ui, painted, hover * 0.8);
     ui.painter().rect_filled(painted, 9, blend(soft(), pill(), hover.clamp(0.0,1.0)));
     hover_light(ui, painted, hover);
     let mut font = font;
@@ -1064,6 +1093,7 @@ fn toolbar_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) ->
     link_cursor(ui, &response);
     let hover = motion(ui, response.id, response.hovered(), 0.6, true);
     let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(0.0,-3.0*hover), rect.size()*(1.0+0.07*hover));
+    button_shadow(ui, painted, hover);
     if primary || hover > 0.0 {
         ui.painter().rect_filled(painted, 17, if primary { accent() } else { soft() });
     }
@@ -1081,7 +1111,7 @@ fn icon_angle(glyph: Icon, hover: f32) -> f32 {
     match glyph {
         Icon::Plus => std::f32::consts::PI * hover,
         Icon::Settings => std::f32::consts::FRAC_PI_2 * hover,
-        _ => 12.0_f32.to_radians() * hover,
+        _ => 22.0_f32.to_radians() * hover,
     }
 }
 fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
@@ -1093,10 +1123,7 @@ fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> 
     let press = motion(ui, response.id.with("press"), response.is_pointer_button_down_on(), 0.3, true);
     let scale = 1.0+0.07*hover-0.13*press;
     let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(0.0,-3.0*hover), rect.size()*scale);
-    if hover > 0.0 {
-        ui.painter().rect_filled(painted.expand(4.0*hover), 20, Color32::from_black_alpha((40.0*hover.min(1.0)) as u8));
-        ui.painter().rect_filled(painted.expand(1.5*hover), 19, Color32::from_black_alpha((35.0*hover.min(1.0)) as u8));
-    }
+    button_shadow(ui, painted, hover);
     let fill = if primary { accent() } else { blend(Color32::TRANSPARENT, soft(), hover.clamp(0.0,1.0)) };
     ui.painter().rect_filled(painted, 18, fill);
     if primary { save_sweep(ui, &response, painted); } else { hover_light(ui, painted, hover); }

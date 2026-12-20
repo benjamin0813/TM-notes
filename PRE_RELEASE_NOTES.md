@@ -3,6 +3,7 @@
 ### Interfaz nativa en Rust
 
 - Animaciones de botones, biblioteca, buscador y controles ajustadas a las curvas del prototipo.
+- Sombras suaves y resplandor redondeado en botones, con rotaciones más visibles.
 - Cursor de mano en controles interactivos, destello al pasar por Guardar y efectos de pulsación.
 - Se eliminó el símbolo # decorativo permanente junto a los títulos.
 
@@ -14,4 +15,4 @@
 
 ### Instaladores
 
-Windows (.msi), macOS (.dmg) y Linux Debian/Ubuntu (.deb). El MSI utiliza la versión interna 0.16.3.
+Windows (.msi), macOS (.dmg) y Linux Debian/Ubuntu (.deb). El MSI utiliza la versión interna 0.16.4.

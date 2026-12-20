@@ -157,3 +157,5 @@ jobs:
             release/installer-macos/*.dmg release/installer-linux/*.deb --clobber
           gh release edit v0.2.0-pre --prerelease --notes-file PRE_RELEASE_NOTES.md
           git push origin "$GITHUB_SHA:refs/tags/v0.2.0-pre" --force
+
+# Refresh button shadows and hover rotation.
