@@ -2,16 +2,16 @@
 
 ### Interfaz nativa en Rust
 
-- Diseño inspirado en el prototipo, con distribución, colores y tipografías actualizados.
-- Barra lateral, controles y animaciones adaptados a la interfaz nativa.
-- Nuevo icono de la aplicación.
+- Animaciones de botones, biblioteca, buscador y controles ajustadas a las curvas del prototipo.
+- Cursor de mano en controles interactivos, destello al pasar por Guardar y efectos de pulsación.
+- Se eliminó el símbolo # decorativo permanente junto a los títulos.
 
 ### Cuadernos y documentos
 
 - Mueve notas entre carpetas y cuadernos vinculados.
-- Importa documentos Markdown arrastrándolos desde el explorador.
-- Adjunta imágenes y exporta documentos Markdown comprimidos en formato .mdiz.
+- Importa documentos Markdown mediante arrastre y adjunta imágenes.
+- Exporta documentos Markdown comprimidos como .mdiz.
 
 ### Instaladores
 
-Windows (.msi), macOS (.dmg) y Linux Debian/Ubuntu (.deb). El MSI utiliza la versión interna 0.16.2 para actualizar instalaciones anteriores.
+Windows (.msi), macOS (.dmg) y Linux Debian/Ubuntu (.deb). El MSI utiliza la versión interna 0.16.3.

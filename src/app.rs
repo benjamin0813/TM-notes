@@ -383,7 +383,7 @@ impl NotesApp {
         ).show(ctx, |ui| {
             intro(ui, "header-intro", 0.0, 0.7);
             ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 56.0), Layout::left_to_right(Align::Center), |ui| {
-                tracked_label(ui, "T&M", crate::markdown::display_font(24.0), accent(), 0.5);
+                logo_label(ui);
                 tracked_label(ui, "NOTES", crate::markdown::ui_semibold(11.0), ink(), 1.5);
                 if ui.ctx().screen_rect().width() <= 760.0 {
                     if toolbar_button(ui, Icon::Note, "Biblioteca", false) { action = Some(5); }
@@ -425,13 +425,27 @@ impl NotesApp {
             intro(ui, "sidebar-intro", 0.1, 0.8);
             ui.add_space(42.0);
             cap_label(ui, "Biblioteca");
-            egui::Frame::new().fill(soft()).corner_radius(12).inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
+            let search_bg = ui.painter().add(egui::Shape::Noop);
+            let search_frame = egui::Frame::new().fill(Color32::TRANSPARENT).corner_radius(12)
+                .inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
                 ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 34.0), Layout::left_to_right(Align::Center), |ui| {
-                    icon(ui, Icon::Search, muted());
-                    ui.add(egui::TextEdit::singleline(&mut self.search_query).font(crate::markdown::ui_font(13.5))
+                    let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                    let response = ui.add(egui::TextEdit::singleline(&mut self.search_query).font(crate::markdown::ui_font(13.5))
                         .hint_text("Buscar notas").margin(egui::Margin::ZERO).frame(false).desired_width(ui.available_width()));
-                });
+                    let focus = motion(ui, response.id.with("search-focus"), response.has_focus(), 0.65, true);
+                    paint_icon_transformed(ui, Icon::Search, icon_rect.left_top()+Vec2::splat(2.0),
+                        blend(muted(), accent(), focus.clamp(0.0,1.0)), 1.0+0.25*focus, -12.0_f32.to_radians()*focus);
+                    response
+                }).inner
             });
+            let search = search_frame.inner;
+            let focus = motion(ui, search.id.with("search-background"), search.has_focus(), 0.65, true);
+            let hover = motion(ui, search.id.with("search-hover"), ui.rect_contains_pointer(search_frame.response.rect), 0.65, true);
+            let rect = egui::Rect::from_center_size(search_frame.response.rect.center(), search_frame.response.rect.size()*(1.0+0.04*focus));
+            if focus > 0.0 {
+                ui.painter().rect_filled(rect.expand(4.0*focus), 14, Color32::from_rgba_unmultiplied(61, 95, 181, (30.0*focus.min(1.0)) as u8));
+            }
+            ui.painter().set(search_bg, egui::Shape::rect_filled(rect, 12, blend(soft(), if focus > 0.0 { canvas() } else { pill() }, focus.max(hover*0.5).clamp(0.0,1.0))));
             ui.add_space(9.0);
             let height = (ui.available_height() - 32.0).max(40.0);
             ui.allocate_ui(Vec2::new(ui.available_width(), height), |ui| {
@@ -443,6 +457,7 @@ impl NotesApp {
                         ui.add(egui::Label::new(RichText::new("Raíz del cuaderno").font(crate::markdown::ui_medium(14.0)).color(accent())).sense(Sense::click()))
                     }).inner;
                     drop_zone(ui, &root, &mut target, DropTarget { folder: None, linked: false }, dragging);
+                    link_cursor(ui, &root);
                     if root.clicked() { action = Some(TreeAction::Root); }
                     render_tree(ui, &self.workspace, None, &self.search_query,
                         self.selected_note.as_deref(), false, 0, &mut action, &mut target, dragging);
@@ -524,7 +539,7 @@ impl NotesApp {
                             });
                         });
                         ui.add_space(16.0);
-                        let title_hover = ui.ctx().animate_bool_with_time(egui::Id::new(("title-hover", id)), self.title_hover, 0.4);
+                        let title_hover = motion(ui, egui::Id::new(("title-hover", id)), self.title_hover, 0.6, false);
                         if editable_title {
                             let mut title_layout = |ui: &egui::Ui, text: &str, width: f32| {
                                 let mut job = egui::text::LayoutJob::default();
@@ -580,7 +595,7 @@ impl NotesApp {
                             }).inner;
                             ui.painter().set(code_layer, egui::Shape::Vec(crate::markdown::code_shapes(
                                 &output.galley, output.galley_pos, output.text_clip_rect, output.response.rect.width(),
-                                ui.input(|i| i.pointer.hover_pos()))));
+                                ui.input(|i| i.pointer.hover_pos()), ui, output.response.id)));
                             let code_cursor = if output.response.has_focus() {
                                 output.cursor_range.map_or(usize::MAX, |range| range.primary.ccursor.index)
                             } else { usize::MAX };
@@ -809,6 +824,7 @@ fn render_tree(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, q
             .id_salt(format!("folder-{linked}-{id}")).default_open(true).show(ui, |ui| {
                 render_tree(ui, workspace, Some(&id), query, selected_note, linked, depth + 1, action, target, dragging);
             });
+        link_cursor(ui, &header.header_response);
         drop_zone(ui, &header.header_response, target, DropTarget { folder: Some(id.clone()), linked }, dragging);
         if !linked && header.header_response.clicked() { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
         header.header_response.context_menu(|ui| {
@@ -857,6 +873,87 @@ fn menu_entry(ui: &mut egui::Ui, glyph: Icon, label: &str) -> bool {
     if clicked { ui.close_menu(); }
     clicked
 }
+// CSS timing curves used by the prototype, sampled by solving the x component.
+fn bezier(t: f32, x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let curve = |u: f32, a: f32, b: f32| {
+        let v = 1.0-u;
+        3.0*v*v*u*a + 3.0*v*u*u*b + u*u*u
+    };
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..16 {
+        let mid = (lo+hi)*0.5;
+        if curve(mid, x1, x2) < t { lo = mid; } else { hi = mid; }
+    }
+    curve((lo+hi)*0.5, y1, y2)
+}
+fn spring(t: f32) -> f32 { bezier(t, 0.3, 1.2, 0.5, 1.0) }
+fn ease_out(t: f32) -> f32 { bezier(t, 0.16, 1.0, 0.3, 1.0) }
+
+// Retain the current value when the pointer reverses direction mid-transition.
+pub(crate) fn motion(ui: &egui::Ui, id: egui::Id, on: bool, duration: f64, elastic: bool) -> f32 {
+    let now = ui.input(|i| i.time);
+    let target = if on { 1.0_f32 } else { 0.0_f32 };
+    let key = id.with("motion");
+    let (start, from, to) = ui.ctx().data_mut(|d| {
+        let (start, from, to) = d.get_temp::<(f64, f32, f32)>(key).unwrap_or((now, 0.0, 0.0));
+        if to != target {
+            let t = ((now-start)/duration) as f32;
+            let k = if elastic { spring(t) } else { ease_out(t) };
+            let current = from + (to-from)*k;
+            let next = (now, current, target);
+            d.insert_temp(key, next);
+            next
+        } else { (start, from, to) }
+    });
+    if from == to { return to; }
+    let t = ((now-start)/duration).clamp(0.0, 1.0) as f32;
+    if t < 1.0 { ui.ctx().request_repaint(); }
+    from + (to-from) * if elastic { spring(t) } else { ease_out(t) }
+}
+pub(crate) fn link_cursor(ui: &egui::Ui, response: &egui::Response) {
+    if response.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+}
+fn hover_light(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
+    if amount <= 0.0 { return; }
+    let p = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
+    let p = rect.clamp(p);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(p, Color32::from_rgba_unmultiplied(61, 95, 181, (95.0*amount.clamp(0.0,1.0)) as u8));
+    for n in 0..=32 {
+        let angle = n as f32 * std::f32::consts::TAU / 32.0;
+        mesh.colored_vertex(p + Vec2::angled(angle)*77.0, Color32::TRANSPARENT);
+        if n > 0 { mesh.add_triangle(0, n, n+1); }
+    }
+    ui.painter().with_clip_rect(rect).add(egui::Shape::mesh(mesh));
+}
+fn save_sweep(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) {
+    let now = ui.input(|i| i.time);
+    let key = response.id.with("sweep-start");
+    let start = ui.ctx().data_mut(|d| {
+        let previous = d.get_temp::<(bool, f64)>(key).unwrap_or((false, now));
+        let next = if response.hovered() && !previous.0 { (true, now) } else { (response.hovered(), previous.1) };
+        d.insert_temp(key, next);
+        next.1
+    });
+    let t = ((now-start)/1.0).clamp(0.0, 1.0) as f32;
+    if !response.hovered() || t >= 1.0 { return; }
+    let progress = bezier(t, 0.4, 0.0, 0.2, 1.0);
+    let x = rect.left() - rect.width()*0.6 + rect.width()*2.6*progress;
+    let alpha = (t/0.18).min((1.0-t)/0.18).clamp(0.0, 1.0);
+    let mut mesh = egui::Mesh::default();
+    for n in 0..=12 {
+        let f = n as f32 / 12.0;
+        let px = x + rect.width()*0.4*f;
+        let c = Color32::from_rgba_unmultiplied(255, 255, 255, (140.0*alpha*(1.0-(2.0*f-1.0).abs())) as u8);
+        mesh.colored_vertex(egui::pos2(px-3.0, rect.top()), c);
+        mesh.colored_vertex(egui::pos2(px+3.0, rect.bottom()), c);
+        if n > 0 { let i = n*2; mesh.add_triangle(i-2, i-1, i); mesh.add_triangle(i-1, i+1, i); }
+    }
+    ui.painter().with_clip_rect(rect).add(egui::Shape::mesh(mesh));
+    ui.ctx().request_repaint();
+}
+
 fn intro(ui: &mut egui::Ui, id: &'static str, delay: f64, duration: f64) -> f32 {
     let key = egui::Id::new(id);
     let now = ui.input(|i| i.time);
@@ -865,10 +962,25 @@ fn intro(ui: &mut egui::Ui, id: &'static str, delay: f64, duration: f64) -> f32 
         else { d.insert_temp(key, now); now }
     });
     let t = ((now-start-delay)/duration).clamp(0.0, 1.0) as f32;
-    let eased = 1.0 - (1.0-t).powi(3);
+    let eased = ease_out(t);
     ui.set_opacity(eased);
     if t < 1.0 { ui.ctx().request_repaint(); }
     eased
+}
+
+fn logo_label(ui: &mut egui::Ui) {
+    let key = egui::Id::new("logo-hover");
+    let was_hovered = ui.ctx().data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
+    let hover = motion(ui, key, was_hovered, 0.5, true);
+    let response = tracked_label(ui, "T&M", crate::markdown::display_font(24.0), accent(), 0.5+3.5*hover);
+    if response.hovered() != was_hovered {
+        ui.ctx().data_mut(|d| d.insert_temp(key, response.hovered()));
+        ui.ctx().request_repaint();
+    }
+    if hover > 0.0 {
+        ui.painter().rect_filled(response.rect.expand(2.0), 8,
+            Color32::from_rgba_unmultiplied(61, 95, 181, (12.0*hover.min(1.0)) as u8));
+    }
 }
 
 fn tracked_label(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, spacing: f32) -> egui::Response {
@@ -881,7 +993,15 @@ fn tracked_label(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, sp
 fn cap_label(ui: &mut egui::Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.add_space(8.0);
-        tracked_label(ui, &text.to_uppercase(), crate::markdown::ui_semibold(10.5), muted(), 1.2);
+        let id = ui.make_persistent_id(("caption", text));
+        let was_hovered = ui.ctx().data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        let hover = motion(ui, id, was_hovered, 0.4, false);
+        let response = tracked_label(ui, &text.to_uppercase(), crate::markdown::ui_semibold(10.5),
+            blend(muted(), accent(), hover.clamp(0.0,1.0)), 1.2+1.2*hover);
+        if response.hovered() != was_hovered {
+            ui.ctx().data_mut(|d| d.insert_temp(id, response.hovered()));
+            ui.ctx().request_repaint();
+        }
     });
 }
 
@@ -898,83 +1018,96 @@ fn separator_line(ui: &mut egui::Ui) {
 fn button_ripple(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) {
     let id = response.id.with("ripple");
     let now = ui.input(|i| i.time);
-    if response.clicked() {
+    if response.hovered() && ui.input(|i| i.pointer.any_pressed()) {
         let position = ui.input(|i| i.pointer.interact_pos()).unwrap_or(rect.center());
         ui.ctx().data_mut(|d| d.insert_temp(id, (now, position)));
     }
     if let Some((start, pos)) = ui.ctx().data(|d| d.get_temp::<(f64, egui::Pos2)>(id)) {
         let t = ((now-start) / 0.7).clamp(0.0, 1.0) as f32;
         if t < 1.0 {
-            ui.painter().with_clip_rect(rect).circle_filled(pos, 130.0*t,
-                Color32::from_rgba_unmultiplied(215, 228, 255, ((1.0-t)*35.0) as u8));
+            let k = ease_out(t);
+            let mut mesh = egui::Mesh::default();
+            mesh.colored_vertex(pos, Color32::from_rgba_unmultiplied(215, 228, 255, (75.0*(1.0-k)) as u8));
+            for n in 0..=32 {
+                let angle = n as f32 * std::f32::consts::TAU / 32.0;
+                mesh.colored_vertex(pos + Vec2::angled(angle)*(130.0*k), Color32::from_rgba_unmultiplied(215, 228, 255, (55.0*(1.0-k)) as u8));
+                if n > 0 { mesh.add_triangle(0, n, n+1); }
+            }
+            ui.painter().with_clip_rect(rect).add(egui::Shape::mesh(mesh));
             ui.ctx().request_repaint();
         }
     }
 }
-
 fn chip_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let font = crate::markdown::ui_font(12.5);
     let width = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), ink()).size().x) + 24.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 27.0), Sense::click());
-    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.25);
-    let painted = rect.translate(egui::vec2(0.0, -3.0*hover));
+    link_cursor(ui, &response);
+    let hover = motion(ui, response.id, response.hovered(), 0.6, true);
+    let press = motion(ui, response.id.with("press"), response.is_pointer_button_down_on(), 0.3, true);
+    let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(0.0, -3.0*hover), rect.size()*(1.0+0.08*hover-0.14*press));
     if hover > 0.0 {
-        ui.painter().rect_filled(painted.expand(3.0*hover), 11, Color32::from_black_alpha((35.0*hover) as u8));
+        ui.painter().rect_filled(painted.expand(3.0*hover), 11, Color32::from_black_alpha((35.0*hover.min(1.0)) as u8));
     }
-    ui.painter().rect_filled(painted, 9, blend(soft(), pill(), hover));
+    ui.painter().rect_filled(painted, 9, blend(soft(), pill(), hover.clamp(0.0,1.0)));
+    hover_light(ui, painted, hover);
+    let mut font = font;
+    font.size *= 1.0+0.08*hover-0.14*press;
     ui.painter().text(painted.center(), egui::Align2::CENTER_CENTER, label, font,
-        blend(ink(), accent(), hover));
-    button_ripple(ui, &response, rect);
+        blend(ink(), accent(), hover.clamp(0.0,1.0)));
+    button_ripple(ui, &response, painted);
     response
 }
-
 fn toolbar_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
     if ui.ctx().screen_rect().width() > 760.0 { return action_button(ui, glyph, label, primary); }
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
-    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.25);
+    link_cursor(ui, &response);
+    let hover = motion(ui, response.id, response.hovered(), 0.6, true);
+    let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(0.0,-3.0*hover), rect.size()*(1.0+0.07*hover));
     if primary || hover > 0.0 {
-        ui.painter().rect_filled(rect, 17, if primary { accent() } else { soft() });
+        ui.painter().rect_filled(painted, 17, if primary { accent() } else { soft() });
     }
-    paint_icon_transformed(ui, glyph, rect.center()-Vec2::splat(7.0), if primary {
+    if primary { save_sweep(ui, &response, painted); } else { hover_light(ui, painted, hover); }
+    let angle = icon_angle(glyph, hover);
+    paint_icon_transformed(ui, glyph, painted.center()-Vec2::splat(7.0), if primary {
         Color32::from_rgb(242, 246, 255)
-    } else { ink() }, 1.0+0.2*hover, 0.2*hover);
-    button_ripple(ui, &response, rect);
+    } else { blend(ink(), accent(), hover.clamp(0.0,1.0)) }, 1.0+0.3*hover, angle);
+    button_ripple(ui, &response, painted);
     let clicked = response.clicked();
     response.on_hover_text(label);
     clicked
 }
-
+fn icon_angle(glyph: Icon, hover: f32) -> f32 {
+    match glyph {
+        Icon::Plus => std::f32::consts::PI * hover,
+        Icon::Settings => std::f32::consts::FRAC_PI_2 * hover,
+        _ => 12.0_f32.to_radians() * hover,
+    }
+}
 fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
     let font = crate::markdown::ui_medium(13.5);
     let width = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), ink()).size().x) + 51.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::click());
-    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.25);
-    let painted = rect.translate(egui::vec2(0.0, -3.0*hover));
+    link_cursor(ui, &response);
+    let hover = motion(ui, response.id, response.hovered(), 0.6, true);
+    let press = motion(ui, response.id.with("press"), response.is_pointer_button_down_on(), 0.3, true);
+    let scale = 1.0+0.07*hover-0.13*press;
+    let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(0.0,-3.0*hover), rect.size()*scale);
     if hover > 0.0 {
-        ui.painter().rect_filled(painted.expand(4.0*hover), 20, Color32::from_black_alpha((40.0*hover) as u8));
-        ui.painter().rect_filled(painted.expand(1.5*hover), 19, Color32::from_black_alpha((35.0*hover) as u8));
+        ui.painter().rect_filled(painted.expand(4.0*hover), 20, Color32::from_black_alpha((40.0*hover.min(1.0)) as u8));
+        ui.painter().rect_filled(painted.expand(1.5*hover), 19, Color32::from_black_alpha((35.0*hover.min(1.0)) as u8));
     }
-    let fill = if primary { accent() } else { blend(Color32::TRANSPARENT, soft(), hover) };
+    let fill = if primary { accent() } else { blend(Color32::TRANSPARENT, soft(), hover.clamp(0.0,1.0)) };
     ui.painter().rect_filled(painted, 18, fill);
-    if hover > 0.0 && !primary {
-        let pointer = ui.input(|i| i.pointer.hover_pos()).unwrap_or(painted.center());
-        let p = egui::pos2(pointer.x.clamp(painted.left()+8.0, painted.right()-8.0), painted.center().y);
-        ui.painter().with_clip_rect(painted).circle_filled(p, 24.0*hover,
-            Color32::from_rgba_unmultiplied(61, 95, 181, (35.0*hover) as u8));
-    }
-    let color = if primary { Color32::from_rgb(242, 246, 255) } else { blend(ink(), accent(), hover) };
-    let center = painted.left_center() + Vec2::new(17.0, -hover);
-    let angle = match glyph {
-        Icon::Plus => std::f32::consts::PI * hover,
-        Icon::Settings => std::f32::consts::FRAC_PI_2 * hover,
-        _ => 0.2 * hover,
-    };
-    paint_icon_transformed(ui, glyph, center - Vec2::splat(7.0), color, 1.0 + 0.3*hover, angle);
-    ui.painter().text(painted.left_center()+Vec2::new(33.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
-    button_ripple(ui, &response, rect);
+    if primary { save_sweep(ui, &response, painted); } else { hover_light(ui, painted, hover); }
+    let color = if primary { Color32::from_rgb(242, 246, 255) } else { blend(ink(), accent(), hover.clamp(0.0,1.0)) };
+    let center = painted.left_center() + Vec2::new(17.0*scale, -hover);
+    paint_icon_transformed(ui, glyph, center - Vec2::splat(7.0), color, 1.0+0.3*hover, icon_angle(glyph, hover));
+    let mut font = font; font.size *= scale;
+    ui.painter().text(painted.left_center()+Vec2::new(33.0*scale, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
+    button_ripple(ui, &response, painted);
     response.clicked()
 }
-
 fn gradient_row(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
     let mut mesh = egui::Mesh::default();
     let left = blend(canvas(), accent(), 0.24*amount);
@@ -1002,18 +1135,22 @@ fn gradient_row(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
 
 fn tree_note_button(ui: &mut egui::Ui, title: &str, selected: bool, id: egui::Id) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click_and_drag());
-    let hover = ui.ctx().animate_bool_with_time(id.with("hover"), response.hovered(), 0.3);
-    let active = ui.ctx().animate_bool_with_time(id.with("active"), selected, 0.3);
-    if active > 0.0 { gradient_row(ui, rect, active); }
-    else if hover > 0.0 { ui.painter().rect_filled(rect, 10, soft().gamma_multiply(hover)); }
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.text(rect.left_center()+Vec2::new(12.0+4.0*hover, 0.0), egui::Align2::LEFT_CENTER, title,
+    link_cursor(ui, &response);
+    let hover = motion(ui, id, response.hovered(), 0.6, true);
+    let active = motion(ui, id.with("active"), selected, 0.3, false);
+    let press = motion(ui, id.with("press"), response.is_pointer_button_down_on(), 0.3, true);
+    let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(7.0*hover, 0.0), rect.size()*(1.0-0.05*press));
+    if active > 0.0 { gradient_row(ui, painted, active); }
+    else if hover > 0.0 { ui.painter().rect_filled(painted, 10, soft().gamma_multiply(hover.clamp(0.0,1.0))); }
+    hover_light(ui, painted, hover);
+    let painter = ui.painter().with_clip_rect(rect.union(painted));
+    painter.text(painted.left_center()+Vec2::new(12.0+4.0*hover, 0.0), egui::Align2::LEFT_CENTER, title,
         crate::markdown::ui_font(13.5), if selected { Color32::WHITE } else { ink() });
     if active > 0.0 || hover > 0.0 {
         let time = ui.input(|i| i.time) as f32;
-        let pulse = if selected { 0.8 + 0.2*(time*2.6).sin() } else { hover*0.7 };
-        painter.circle_filled(rect.right_center()-Vec2::new(13.0, 0.0), 3.0*pulse, accent());
-        if selected { ui.ctx().request_repaint_after(std::time::Duration::from_millis(50)); }
+        let pulse = if selected { 0.775 + 0.225*(time*std::f32::consts::TAU/2.4).cos() } else { hover*0.7 };
+        painter.circle_filled(painted.right_center()-Vec2::new(13.0, 0.0), 3.0*pulse, accent());
+        if selected { ui.ctx().request_repaint_after(std::time::Duration::from_millis(16)); }
     }
     response
 }
@@ -1070,6 +1207,10 @@ fn paint_icon_transformed(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color:
             line([1.0, 13.0], [1.0, 1.0]);
             line([4.0, 1.0], [4.0, 5.0]);
             line([4.0, 5.0], [10.0, 5.0]);
+            line([10.0, 5.0], [10.0, 1.0]);
+            line([4.0, 13.0], [4.0, 8.0]);
+            line([4.0, 8.0], [10.0, 8.0]);
+            line([10.0, 8.0], [10.0, 13.0]);
         }
         Icon::Search => {
             painter.circle_stroke(point(Vec2::new(6.0, 6.0)), 4.2*scale, stroke);

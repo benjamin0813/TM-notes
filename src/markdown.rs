@@ -272,7 +272,7 @@ fn block_bounds(galley: &egui::Galley, block: &CodeBlock<'_>, origin: egui::Pos2
     (bounds, header, footer)
 }
 
-pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, width: f32, pointer: Option<egui::Pos2>) -> Vec<egui::Shape> {
+pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, width: f32, pointer: Option<egui::Pos2>, ui: &egui::Ui, editor_id: egui::Id) -> Vec<egui::Shape> {
     let mut shapes = Vec::new();
     for block in code_blocks(&galley.job.text) {
         let (bounds, header, footer) = block_bounds(galley, &block, origin, width);
@@ -288,21 +288,23 @@ pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, 
             }
         }
     }
-    for row in &galley.rows {
+    for (row_index, row) in galley.rows.iter().enumerate() {
         let mut run: Option<egui::Rect> = None;
-        let flush = |run: &mut Option<egui::Rect>, shapes: &mut Vec<egui::Shape>| {
+        let mut run_index = 0;
+        let mut flush = |run: &mut Option<egui::Rect>, shapes: &mut Vec<egui::Shape>| {
             if let Some(r) = run.take() {
                 let r = r.expand2(egui::vec2(6.0, 1.0)).translate(origin.to_vec2()).intersect(clip);
                 if r.is_positive() {
                     let hovered = pointer.is_some_and(|p| r.contains(p));
-                    if hovered {
-                        shapes.push(egui::Shape::rect_filled(r.expand(3.0).intersect(clip), 8,
-                            Color32::from_rgba_unmultiplied(61, 95, 181, 28)));
+                    let amount = crate::app::motion(ui, editor_id.with(("inline-code", row_index, run_index)), hovered, 0.3, false);
+                    if amount > 0.0 {
+                        shapes.push(egui::Shape::rect_filled(r.expand(3.0*amount).intersect(clip), 8,
+                            Color32::from_rgba_unmultiplied(61, 95, 181, (28.0*amount) as u8)));
                     }
-                    shapes.push(egui::Shape::rect_filled(r, 6, if hovered {
-                        crate::app::blend(crate::app::pill(), accent(), 0.15)
-                    } else { crate::app::pill() }));
+                    shapes.push(egui::Shape::rect_filled(r, 6,
+                        crate::app::blend(crate::app::pill(), accent(), 0.15*amount)));
                 }
+                run_index += 1;
             }
         };
         for glyph in &row.glyphs {
@@ -340,6 +342,7 @@ pub fn code_controls(ui: &mut egui::Ui, galley: &egui::Galley, origin: egui::Pos
                 if visible.is_positive() {
                     let id = editor_id.with(("copy-code", block.header));
                     let response = ui.interact(visible, id, egui::Sense::click()).on_hover_text("Copiar código");
+                    crate::app::link_cursor(ui, &response);
                     let copied_id = id.with("copied");
                     if response.clicked() {
                         ui.ctx().copy_text(block.content.to_owned());
@@ -349,7 +352,9 @@ pub fn code_controls(ui: &mut egui::Ui, galley: &egui::Galley, origin: egui::Pos
                     let now = ui.input(|i| i.time);
                     let copied = ui.ctx().data(|d| d.get_temp::<f64>(copied_id)).is_some_and(|t| now-t < 1.5);
                     if copied { ui.ctx().request_repaint_after(std::time::Duration::from_millis(1500)); }
-                    painter.rect_filled(button, 6, if response.hovered() { soft() } else { Color32::TRANSPARENT });
+                    let hover = crate::app::motion(ui, response.id, response.hovered(), 0.6, true);
+                    let button = egui::Rect::from_center_size(button.center()+egui::vec2(0.0, -3.0*hover), button.size()*(1.0+0.07*hover));
+                    painter.rect_filled(button, 9, crate::app::blend(Color32::TRANSPARENT, soft(), hover.clamp(0.0,1.0)));
                     painter.text(button.center(), egui::Align2::CENTER_CENTER, if copied { "Copiado" } else { "Copiar" }, ui_font(13.0), accent());
                 }
             }
@@ -401,14 +406,6 @@ pub fn document_controls(ui: &mut egui::Ui, galley: &egui::Galley, origin: egui:
             let start = offset + indent;
             let row = cursor_rect(galley, start, origin);
             let hashes = trimmed.chars().take_while(|&c| c == '#').count();
-            if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ')
-                && !(cursor >= offset && cursor <= offset + raw.chars().count()) {
-                let p = egui::pos2(origin.x - 22.0, row.center().y);
-                let clip = egui::Rect::from_min_max(egui::pos2(origin.x - 40.0, ui.clip_rect().top()),
-                    egui::pos2(origin.x, ui.clip_rect().bottom()));
-                ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(clip).text(p, egui::Align2::CENTER_CENTER,
-                    "#", ui_medium(14.0), accent().gamma_multiply(0.65));
-            }
             if trimmed.starts_with("- [ ] ") || trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {
                 let done = trimmed.as_bytes()[3] != b' ';
                 let center = egui::pos2((row.left() - 30.0).max(origin.x) + 9.5, row.center().y);
@@ -416,7 +413,8 @@ pub fn document_controls(ui: &mut egui::Ui, galley: &egui::Galley, origin: egui:
                 let visible = rect.intersect(clip);
                 if visible.is_positive() {
                     let response = ui.interact(visible, editor_id.with(("task", start)), egui::Sense::click());
-                    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.2);
+                    crate::app::link_cursor(ui, &response);
+                    let hover = crate::app::motion(ui, response.id, response.hovered(), 0.3, true);
                     let painter = ui.painter().with_clip_rect(clip);
                     let fill = if done { accent() } else if hover > 0.0 { crate::app::pill() } else { soft() };
                     painter.rect_filled(rect, 6, fill);

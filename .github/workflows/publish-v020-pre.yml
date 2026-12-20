@@ -135,7 +135,7 @@ jobs:
 
 
   publish:
-    name: Publish v0.2.0 pre-release
+    name: Update v0.2.0 pre-release
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -145,14 +145,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release
-      - name: Publish pre-release installers
+      - name: Replace pre-release installers
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          gh release create "v0.2.0-pre" release/installer-windows/*.msi \
-            release/installer-macos/*.dmg release/installer-linux/*.deb \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "T&M Notes v0.2.0 pre-release" --notes-file PRE_RELEASE_NOTES.md
+          gh release view v0.2.0-pre >/dev/null
+          gh release upload v0.2.0-pre release/installer-windows/*.msi \
+            release/installer-macos/*.dmg release/installer-linux/*.deb --clobber
+          gh release edit v0.2.0-pre --prerelease --notes-file PRE_RELEASE_NOTES.md
+          git push origin "$GITHUB_SHA:refs/tags/v0.2.0-pre" --force
