@@ -159,3 +159,5 @@ jobs:
           git push origin "$GITHUB_SHA:refs/tags/v0.2.0-pre" --force
 
 # Refresh button shadows and hover rotation.
+
+# Smooth rounded clipping for button effects.

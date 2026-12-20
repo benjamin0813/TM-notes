@@ -915,25 +915,27 @@ pub(crate) fn link_cursor(ui: &egui::Ui, response: &egui::Response) {
     if response.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
 }
 // Rounded, feathered light follows the pointer without hard rectangular edges.
-fn hover_light(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
-    if amount <= 0.0 { return; }
-    let p = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
-    let radius = (rect.height()*0.5).min(18.0);
+// Paint effects with the same rounded outline as their button, with a one-pixel
+// coverage ramp at the edge. Rectangular painter clips cannot mask rounded corners.
+fn rounded_effect(ui: &egui::Ui, rect: egui::Rect, radius: f32, rgb: [u8; 3], opacity: impl Fn(egui::Pos2) -> f32) {
+    if !rect.is_positive() { return; }
+    let ppp = ui.ctx().pixels_per_point().max(1.0);
+    let radius = radius.min(rect.width()*0.5).min(rect.height()*0.5).max(0.0);
     let half = rect.size()*0.5;
+    let bounds = rect.expand(1.0/ppp);
+    let step = 1.0/ppp;
+    let nx = (bounds.width()/step).ceil().max(1.0) as u32;
+    let ny = (bounds.height()/step).ceil().max(1.0) as u32;
     let mut mesh = egui::Mesh::default();
-    let (nx, ny) = (48u32, 16u32);
     for y in 0..=ny {
         for x in 0..=nx {
-            let v = Vec2::new(x as f32/nx as f32, y as f32/ny as f32);
-            let pos = rect.min + Vec2::new(v.x*rect.width(), v.y*rect.height());
+            let pos = bounds.min + Vec2::new(bounds.width()*x as f32/nx as f32, bounds.height()*y as f32/ny as f32);
             let q = (pos-rect.center()).abs() - (half-Vec2::splat(radius));
             let outside = Vec2::new(q.x.max(0.0), q.y.max(0.0)).length();
             let sdf = outside + q.x.max(q.y).min(0.0) - radius;
-            let edge = (-sdf/1.5).clamp(0.0, 1.0);
-            let distance = pos.distance(p)/77.0;
-            let light = (1.0-distance).clamp(0.0, 1.0).powi(2) * edge;
-            mesh.colored_vertex(pos, Color32::from_rgba_unmultiplied(61, 95, 181,
-                (95.0*amount.clamp(0.0, 1.0)*light) as u8));
+            let coverage = (0.5-sdf*ppp).clamp(0.0, 1.0);
+            let alpha = (opacity(pos)*coverage).clamp(0.0, 255.0) as u8;
+            mesh.colored_vertex(pos, Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], alpha));
             if x > 0 && y > 0 {
                 let i = y*(nx+1)+x;
                 mesh.add_triangle(i, i-1, i-(nx+1));
@@ -941,7 +943,15 @@ fn hover_light(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
             }
         }
     }
-    ui.painter().with_clip_rect(ui.ctx().screen_rect()).add(egui::Shape::mesh(mesh));
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
+fn hover_light(ui: &egui::Ui, rect: egui::Rect, amount: f32, radius: f32) {
+    if amount <= 0.0 { return; }
+    let p = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
+    rounded_effect(ui, rect, radius, [61, 95, 181], |pos| {
+        95.0*amount.clamp(0.0, 1.0)*(1.0-pos.distance(p)/77.0).clamp(0.0, 1.0).powi(2)
+    });
 }
 
 // Layer soft rounded silhouettes from the outside inward to approximate a blurred shadow.
@@ -970,18 +980,13 @@ fn save_sweep(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) {
     let t = ((now-start)/1.0).clamp(0.0, 1.0) as f32;
     if !response.hovered() || t >= 1.0 { return; }
     let progress = bezier(t, 0.4, 0.0, 0.2, 1.0);
-    let x = rect.left() - rect.width()*0.6 + rect.width()*2.6*progress;
+    let center = rect.left() - rect.width()*0.4 + rect.width()*1.8*progress;
     let alpha = (t/0.18).min((1.0-t)/0.18).clamp(0.0, 1.0);
-    let mut mesh = egui::Mesh::default();
-    for n in 0..=12 {
-        let f = n as f32 / 12.0;
-        let px = x + rect.width()*0.4*f;
-        let c = Color32::from_rgba_unmultiplied(255, 255, 255, (140.0*alpha*(1.0-(2.0*f-1.0).abs())) as u8);
-        mesh.colored_vertex(egui::pos2(px-3.0, rect.top()), c);
-        mesh.colored_vertex(egui::pos2(px+3.0, rect.bottom()), c);
-        if n > 0 { let i = n*2; mesh.add_triangle(i-2, i-1, i); mesh.add_triangle(i-1, i+1, i); }
-    }
-    ui.painter().with_clip_rect(rect).add(egui::Shape::mesh(mesh));
+    rounded_effect(ui, rect, 18.0, [255, 255, 255], |pos| {
+        let skewed_x = pos.x + (pos.y-rect.center().y)*0.36;
+        let band = (1.0-(skewed_x-center).abs()/(rect.width()*0.2)).clamp(0.0, 1.0);
+        140.0*alpha*band*band
+    });
     ui.ctx().request_repaint();
 }
 
@@ -1046,7 +1051,7 @@ fn separator_line(ui: &mut egui::Ui) {
     }
 }
 
-fn button_ripple(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) {
+fn button_ripple(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect, radius: f32) {
     let id = response.id.with("ripple");
     let now = ui.input(|i| i.time);
     if response.hovered() && ui.input(|i| i.pointer.any_pressed()) {
@@ -1057,14 +1062,11 @@ fn button_ripple(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) {
         let t = ((now-start) / 0.7).clamp(0.0, 1.0) as f32;
         if t < 1.0 {
             let k = ease_out(t);
-            let mut mesh = egui::Mesh::default();
-            mesh.colored_vertex(pos, Color32::from_rgba_unmultiplied(215, 228, 255, (75.0*(1.0-k)) as u8));
-            for n in 0..=32 {
-                let angle = n as f32 * std::f32::consts::TAU / 32.0;
-                mesh.colored_vertex(pos + Vec2::angled(angle)*(130.0*k), Color32::from_rgba_unmultiplied(215, 228, 255, (55.0*(1.0-k)) as u8));
-                if n > 0 { mesh.add_triangle(0, n, n+1); }
-            }
-            ui.painter().with_clip_rect(rect).add(egui::Shape::mesh(mesh));
+            let radius_px = (130.0*k).max(0.1);
+            rounded_effect(ui, rect, radius, [215, 228, 255], |point| {
+                let falloff = (1.0-point.distance(pos)/(radius_px*0.65)).clamp(0.0, 1.0);
+                75.0*(1.0-k)*falloff
+            });
             ui.ctx().request_repaint();
         }
     }
@@ -1079,12 +1081,12 @@ fn chip_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(0.0, -3.0*hover), rect.size()*(1.0+0.08*hover-0.14*press));
     button_shadow(ui, painted, hover * 0.8);
     ui.painter().rect_filled(painted, 9, blend(soft(), pill(), hover.clamp(0.0,1.0)));
-    hover_light(ui, painted, hover);
+    hover_light(ui, painted, hover, 9.0);
     let mut font = font;
     font.size *= 1.0+0.08*hover-0.14*press;
     ui.painter().text(painted.center(), egui::Align2::CENTER_CENTER, label, font,
         blend(ink(), accent(), hover.clamp(0.0,1.0)));
-    button_ripple(ui, &response, painted);
+    button_ripple(ui, &response, painted, 9.0);
     response
 }
 fn toolbar_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
@@ -1097,12 +1099,12 @@ fn toolbar_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) ->
     if primary || hover > 0.0 {
         ui.painter().rect_filled(painted, 17, if primary { accent() } else { soft() });
     }
-    if primary { save_sweep(ui, &response, painted); } else { hover_light(ui, painted, hover); }
+    if primary { save_sweep(ui, &response, painted); } else { hover_light(ui, painted, hover, 17.0); }
     let angle = icon_angle(glyph, hover);
     paint_icon_transformed(ui, glyph, painted.center()-Vec2::splat(7.0), if primary {
         Color32::from_rgb(242, 246, 255)
     } else { blend(ink(), accent(), hover.clamp(0.0,1.0)) }, 1.0+0.3*hover, angle);
-    button_ripple(ui, &response, painted);
+    button_ripple(ui, &response, painted, 17.0);
     let clicked = response.clicked();
     response.on_hover_text(label);
     clicked
@@ -1126,13 +1128,13 @@ fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> 
     button_shadow(ui, painted, hover);
     let fill = if primary { accent() } else { blend(Color32::TRANSPARENT, soft(), hover.clamp(0.0,1.0)) };
     ui.painter().rect_filled(painted, 18, fill);
-    if primary { save_sweep(ui, &response, painted); } else { hover_light(ui, painted, hover); }
+    if primary { save_sweep(ui, &response, painted); } else { hover_light(ui, painted, hover, 18.0); }
     let color = if primary { Color32::from_rgb(242, 246, 255) } else { blend(ink(), accent(), hover.clamp(0.0,1.0)) };
     let center = painted.left_center() + Vec2::new(17.0*scale, -hover);
     paint_icon_transformed(ui, glyph, center - Vec2::splat(7.0), color, 1.0+0.3*hover, icon_angle(glyph, hover));
     let mut font = font; font.size *= scale;
     ui.painter().text(painted.left_center()+Vec2::new(33.0*scale, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
-    button_ripple(ui, &response, painted);
+    button_ripple(ui, &response, painted, 18.0);
     response.clicked()
 }
 fn gradient_row(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
@@ -1169,7 +1171,7 @@ fn tree_note_button(ui: &mut egui::Ui, title: &str, selected: bool, id: egui::Id
     let painted = egui::Rect::from_center_size(rect.center()+Vec2::new(7.0*hover, 0.0), rect.size()*(1.0-0.05*press));
     if active > 0.0 { gradient_row(ui, painted, active); }
     else if hover > 0.0 { ui.painter().rect_filled(painted, 10, soft().gamma_multiply(hover.clamp(0.0,1.0))); }
-    hover_light(ui, painted, hover);
+    hover_light(ui, painted, hover, 10.0);
     let painter = ui.painter().with_clip_rect(rect.union(painted));
     painter.text(painted.left_center()+Vec2::new(12.0+4.0*hover, 0.0), egui::Align2::LEFT_CENTER, title,
         crate::markdown::ui_font(13.5), if selected { Color32::WHITE } else { ink() });
