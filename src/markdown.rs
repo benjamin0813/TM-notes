@@ -4,7 +4,16 @@ use crate::app::{ink, muted, accent, soft, dark};
 pub fn body_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond".into())) }
 pub fn display_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("fell".into())) }
 pub fn ui_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("hanken".into())) }
-fn inline_code_font() -> FontId { FontId::new(13.0, FontFamily::Name("code-inline".into())) }
+// Use the same face and size as the surrounding text so both share a baseline.
+fn inline_code_font(parent: &FontId) -> FontId {
+    let name = match &parent.family {
+        FontFamily::Name(n) if n.as_ref() == "garamond-bold" => "code-label-bold",
+        FontFamily::Name(n) if n.as_ref() == "garamond-italic" => "code-label-italic",
+        FontFamily::Name(n) if n.as_ref() == "fell" => "code-label-fell",
+        _ => "code-label",
+    };
+    FontId::new(parent.size, FontFamily::Name(name.into()))
+}
 fn block_code_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("code-block".into())) }
 fn bold(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond-bold".into())) }
 fn italic(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond-italic".into())) }
@@ -75,7 +84,7 @@ fn inline(job: &mut LayoutJob, s: &str, fmt: &TextFormat, active: bool, depth: u
                     "*" | "_" => inner.font_id = italic(size),
                     "~~" => inner.strikethrough = Stroke::new(1.0, muted()),
                     "==" => inner.background = if dark() { Color32::from_rgb(91, 70, 28) } else { Color32::from_rgb(235, 210, 143) },
-                    "`" => { inner.font_id = inline_code_font(); /* Rounded code backgrounds are painted behind the editor. */ }
+                    "`" => { inner.font_id = inline_code_font(&fmt.font_id); inner.color = accent(); }
                     _ => {}
                 }
                 put(job, delim, &marker(active, fmt));
@@ -92,7 +101,7 @@ fn inline(job: &mut LayoutJob, s: &str, fmt: &TextFormat, active: bool, depth: u
         }
         if rest.starts_with('<') {
             if let Some(end) = rest.find('>') {
-                let mut tag = fmt.clone(); tag.color = accent(); tag.font_id = inline_code_font();
+                let mut tag = fmt.clone(); tag.color = accent(); tag.font_id = inline_code_font(&fmt.font_id);
                 put(job, &rest[..=end], &tag); i += end+1; continue;
             }
         }
@@ -290,8 +299,8 @@ pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, 
         };
         for glyph in &row.glyphs {
             let format = &galley.job.sections[glyph.section_index as usize].format;
-            if matches!(&format.font_id.family, FontFamily::Name(name) if name.as_ref() == "code-inline") {
-                let center = glyph.pos.y - glyph.font_ascent + glyph.font_height * 0.5 + 3.0;
+            if matches!(&format.font_id.family, FontFamily::Name(name) if name.as_ref().starts_with("code-label")) {
+                let center = glyph.pos.y - glyph.font_ascent + glyph.font_height * 0.5;
                 let height = glyph.font_height * 0.88;
                 let r = egui::Rect::from_min_max(egui::pos2(glyph.pos.x, center-height*0.5),
                     egui::pos2(glyph.max_x(), center+height*0.5));
@@ -364,6 +373,17 @@ mod tests {
         assert_eq!(blocks[0].language, "rust");
         assert_eq!(blocks[0].content, "hola\nmundo");
         assert!(blocks[0].footer.is_some());
+    }
+    #[test]
+    fn inline_code_keeps_parent_size_and_face() {
+        for size in [16.0, 21.0, 38.0] {
+            let parent = body_font(size);
+            let label = inline_code_font(&parent);
+            assert_eq!(label.size, parent.size);
+            assert_eq!(label.family, FontFamily::Name("code-label".into()));
+        }
+        let heading = display_font(38.0);
+        assert_eq!(inline_code_font(&heading).family, FontFamily::Name("code-label-fell".into()));
     }
     #[test]
     fn unfinished_and_long_fences() {

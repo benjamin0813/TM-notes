@@ -8,6 +8,10 @@ pub fn install(ctx: &egui::Context) {
         ("garamond-italic", include_bytes!("../assets/fonts/EBGaramond-Italic.ttf")),
         ("hanken", include_bytes!("../assets/fonts/Hanken-Medium.ttf")),
         ("fell", include_bytes!("../assets/fonts/IMFellEnglish.ttf")),
+        ("code-label", include_bytes!("../assets/fonts/EBGaramond.ttf")),
+        ("code-label-bold", include_bytes!("../assets/fonts/EBGaramond-Bold.ttf")),
+        ("code-label-italic", include_bytes!("../assets/fonts/EBGaramond-Italic.ttf")),
+        ("code-label-fell", include_bytes!("../assets/fonts/IMFellEnglish.ttf")),
     ];
     let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     for (name, bytes) in files {
@@ -16,10 +20,10 @@ pub fn install(ctx: &egui::Context) {
         family.extend(fallback.iter().cloned());
         fonts.families.insert(FontFamily::Name((*name).into()), family);
     }
-    // Separate font instances allow optical alignment without moving other monospace text.
+    // Code blocks retain their own monospace font instance.
     let mono_family = fonts.families.get(&FontFamily::Monospace).cloned().unwrap_or_default();
     if let Some(data) = mono_family.first().and_then(|name| fonts.font_data.get(name)).cloned() {
-        for (name, offset) in [("code-inline", 3.0), ("code-block", 1.0)] {
+        for (name, offset) in [("code-block", 1.0)] {
             let adjusted = (*data).clone().tweak(FontTweak { y_offset: offset, ..Default::default() });
             fonts.font_data.insert(name.to_owned(), adjusted.into());
             let mut family = vec![name.to_owned()];
