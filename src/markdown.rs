@@ -2,14 +2,16 @@ use eframe::egui::{self, text::{LayoutJob, TextFormat}, Align, Color32, FontFami
 use crate::app::{ink, muted, accent, soft, dark};
 
 pub fn body_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond".into())) }
-pub fn display_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("fell".into())) }
-pub fn ui_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("hanken".into())) }
+pub fn display_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond-medium".into())) }
+pub fn ui_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("space".into())) }
+pub fn ui_medium(size: f32) -> FontId { FontId::new(size, FontFamily::Name("space-medium".into())) }
+pub fn ui_semibold(size: f32) -> FontId { FontId::new(size, FontFamily::Name("space-semibold".into())) }
 // Use the same face and size as the surrounding text so both share a baseline.
 fn inline_code_font(parent: &FontId) -> FontId {
     let name = match &parent.family {
         FontFamily::Name(n) if n.as_ref() == "garamond-bold" => "code-label-bold",
         FontFamily::Name(n) if n.as_ref() == "garamond-italic" => "code-label-italic",
-        FontFamily::Name(n) if n.as_ref() == "fell" => "code-label-fell",
+        FontFamily::Name(n) if n.as_ref() == "garamond-medium" => "code-label-medium",
         _ => "code-label",
     };
     FontId::new(parent.size, FontFamily::Name(name.into()))
@@ -18,7 +20,7 @@ fn block_code_font(size: f32) -> FontId { FontId::new(size, FontFamily::Name("co
 fn bold(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond-bold".into())) }
 fn italic(size: f32) -> FontId { FontId::new(size, FontFamily::Name("garamond-italic".into())) }
 fn base() -> TextFormat {
-    TextFormat { font_id: body_font(21.0), color: ink(), line_height: Some(34.0), valign: Align::Center, ..Default::default() }
+    TextFormat { font_id: body_font(22.0), color: ink(), line_height: Some(35.2), valign: Align::Center, ..Default::default() }
 }
 fn marker(active: bool, fmt: &TextFormat) -> TextFormat {
     TextFormat {
@@ -123,8 +125,8 @@ fn line(job: &mut LayoutJob, s: &str, active: bool) {
     put(job, indent, &f);
     let hashes = trimmed.chars().take_while(|&c| c == '#').count();
     if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ') {
-        let size = [38.0, 32.0, 27.0, 24.0, 22.0, 21.0][hashes-1];
-        f.font_id = display_font(size); f.line_height = Some(size*1.35);
+        let size = [36.0, 30.0, 27.0, 24.0, 22.0, 22.0][hashes-1];
+        f.font_id = display_font(size); f.line_height = Some(size*1.15);
         put(job, &trimmed[..hashes+1], &marker(active, &f));
         inline(job, &trimmed[hashes+1..], &f, active, 0); return;
     }
@@ -132,17 +134,13 @@ fn line(job: &mut LayoutJob, s: &str, active: bool) {
         let rest = rest.strip_prefix(' ').unwrap_or(rest);
         let prefix = &trimmed[..trimmed.len()-rest.len()];
         put(job, prefix, &marker(active, &f));
-        f.font_id = italic(21.0); f.color = muted();
+        f.font_id = italic(22.0); f.color = if dark() { Color32::from_rgb(104, 116, 143) } else { muted() };
         inline(job, rest, &f, active, 0); return;
     }
     if let Some(rest) = trimmed.strip_prefix("- [ ] ").or_else(|| trimmed.strip_prefix("- [x] ")).or_else(|| trimmed.strip_prefix("- [X] ")) {
         let done = trimmed.as_bytes()[3] != b' ';
-        if active { put(job, &trimmed[..6], &marker(true, &f)); }
-        else {
-            // Keep the source character count for cursor and selection mapping.
-            let mut m = marker(false, &f); m.color = accent(); m.font_id = ui_font(13.0);
-            put(job, &trimmed[..6], &m);
-        }
+        // Reserve space for the native task checkbox while retaining source characters.
+        job.append(&trimmed[..6], 30.0, marker(false, &f));
         if done { f.strikethrough = Stroke::new(1.0, muted()); f.color = muted(); }
         inline(job, rest, &f, active, 0); return;
     }
@@ -223,7 +221,7 @@ fn block_format(size: f32, height: f32) -> TextFormat {
 }
 
 pub fn layout(s: &str, width: f32, cursor_char: usize) -> LayoutJob {
-    let active_line = s.chars().take(cursor_char).filter(|&c| c == '\n').count();
+    let active_line = if cursor_char == usize::MAX { usize::MAX } else { s.chars().take(cursor_char).filter(|&c| c == '\n').count() };
     let blocks = code_blocks(s);
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
@@ -245,12 +243,13 @@ pub fn layout(s: &str, width: f32, cursor_char: usize) -> LayoutJob {
             });
             if next_is_rule {
                 let level = if lines[n+1].trim_start().starts_with('=') { 38.0 } else { 32.0 };
-                let mut heading = base(); heading.font_id = display_font(level); heading.line_height = Some(level*1.35);
+                let mut heading = base(); heading.font_id = display_font(level); heading.line_height = Some(level*1.15);
                 inline(&mut job, raw, &heading, n == active_line, 0);
             } else {
                 line(&mut job, raw, n == active_line);
             }
         }
+        if raw.trim().is_empty() { newline.line_height = Some(17.0); }
         if n+1 < lines.len() { put(&mut job, "\n", &newline); }
         offset += raw.chars().count() + 1;
     }
@@ -273,7 +272,7 @@ fn block_bounds(galley: &egui::Galley, block: &CodeBlock<'_>, origin: egui::Pos2
     (bounds, header, footer)
 }
 
-pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, width: f32) -> Vec<egui::Shape> {
+pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, width: f32, pointer: Option<egui::Pos2>) -> Vec<egui::Shape> {
     let mut shapes = Vec::new();
     for block in code_blocks(&galley.job.text) {
         let (bounds, header, footer) = block_bounds(galley, &block, origin, width);
@@ -293,8 +292,17 @@ pub fn code_shapes(galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, 
         let mut run: Option<egui::Rect> = None;
         let flush = |run: &mut Option<egui::Rect>, shapes: &mut Vec<egui::Shape>| {
             if let Some(r) = run.take() {
-                let r = r.expand2(egui::vec2(3.0, 1.0)).translate(origin.to_vec2()).intersect(clip);
-                if r.is_positive() { shapes.push(egui::Shape::rect_filled(r, 4, soft())); }
+                let r = r.expand2(egui::vec2(6.0, 1.0)).translate(origin.to_vec2()).intersect(clip);
+                if r.is_positive() {
+                    let hovered = pointer.is_some_and(|p| r.contains(p));
+                    if hovered {
+                        shapes.push(egui::Shape::rect_filled(r.expand(3.0).intersect(clip), 8,
+                            Color32::from_rgba_unmultiplied(61, 95, 181, 28)));
+                    }
+                    shapes.push(egui::Shape::rect_filled(r, 6, if hovered {
+                        crate::app::blend(crate::app::pill(), accent(), 0.15)
+                    } else { crate::app::pill() }));
+                }
             }
         };
         for glyph in &row.glyphs {
@@ -356,6 +364,76 @@ pub fn code_controls(ui: &mut egui::Ui, galley: &egui::Galley, origin: egui::Pos
     }
 }
 
+/// Count visible words without Markdown punctuation and task markers.
+pub fn word_count(source: &str) -> usize {
+    let mut total = 0;
+    let mut fenced = false;
+    for raw in source.lines() {
+        let mut line = raw.trim_start();
+        if fence_parts(line).is_some() { fenced = !fenced; continue; }
+        if !fenced {
+            let hashes = line.chars().take_while(|&c| c == '#').count();
+            if hashes > 0 && line[hashes..].starts_with(' ') { line = line[hashes..].trim_start(); }
+            if let Some(rest) = line.strip_prefix('>') { line = rest.trim_start(); }
+            if let Some(rest) = line.strip_prefix("- [ ] ").or_else(|| line.strip_prefix("- [x] ")).or_else(|| line.strip_prefix("- [X] ")) {
+                line = rest;
+            } else if let Some(rest) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).or_else(|| line.strip_prefix("+ ")) {
+                line = rest;
+            }
+        }
+        total += line.split_whitespace().filter(|word| word.chars().any(|c| c.is_alphanumeric())).count();
+    }
+    total
+}
+
+/// Draw native heading gutters and task checkboxes over the editable Markdown.
+pub fn document_controls(ui: &mut egui::Ui, galley: &egui::Galley, origin: egui::Pos2,
+    clip: egui::Rect, editor_id: egui::Id, cursor: usize) -> Option<usize> {
+    let source = &galley.job.text;
+    let blocks = code_blocks(source);
+    let mut offset = 0;
+    let mut toggle = None;
+    for raw in source.split('\n') {
+        let trimmed = raw.trim_start();
+        let indent = raw[..raw.len()-trimmed.len()].chars().count();
+        let in_code = blocks.iter().any(|b| offset >= b.header && offset <= b.footer.unwrap_or(b.footer_end));
+        if !in_code {
+            let start = offset + indent;
+            let row = cursor_rect(galley, start, origin);
+            let hashes = trimmed.chars().take_while(|&c| c == '#').count();
+            if (1..=6).contains(&hashes) && trimmed[hashes..].starts_with(' ')
+                && !(cursor >= offset && cursor <= offset + raw.chars().count()) {
+                let p = egui::pos2(origin.x - 22.0, row.center().y);
+                let clip = egui::Rect::from_min_max(egui::pos2(origin.x - 40.0, ui.clip_rect().top()),
+                    egui::pos2(origin.x, ui.clip_rect().bottom()));
+                ui.ctx().layer_painter(ui.layer_id()).with_clip_rect(clip).text(p, egui::Align2::CENTER_CENTER,
+                    "#", ui_medium(14.0), accent().gamma_multiply(0.65));
+            }
+            if trimmed.starts_with("- [ ] ") || trimmed.starts_with("- [x] ") || trimmed.starts_with("- [X] ") {
+                let done = trimmed.as_bytes()[3] != b' ';
+                let center = egui::pos2((row.left() - 30.0).max(origin.x) + 9.5, row.center().y);
+                let rect = egui::Rect::from_center_size(center, egui::Vec2::splat(19.0));
+                let visible = rect.intersect(clip);
+                if visible.is_positive() {
+                    let response = ui.interact(visible, editor_id.with(("task", start)), egui::Sense::click());
+                    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.2);
+                    let painter = ui.painter().with_clip_rect(clip);
+                    let fill = if done { accent() } else if hover > 0.0 { crate::app::pill() } else { soft() };
+                    painter.rect_filled(rect, 6, fill);
+                    if done {
+                        let c = egui::Color32::from_rgb(242, 246, 255);
+                        painter.line_segment([center+egui::vec2(-4.0, 0.0), center+egui::vec2(-1.0, 3.0)], Stroke::new(2.0, c));
+                        painter.line_segment([center+egui::vec2(-1.0, 3.0), center+egui::vec2(5.0, -4.0)], Stroke::new(2.0, c));
+                    }
+                    if response.clicked() { toggle = Some(start + 3); }
+                }
+            }
+        }
+        offset += raw.chars().count() + 1;
+    }
+    toggle
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,7 +461,7 @@ mod tests {
             assert_eq!(label.family, FontFamily::Name("code-label".into()));
         }
         let heading = display_font(38.0);
-        assert_eq!(inline_code_font(&heading).family, FontFamily::Name("code-label-fell".into()));
+        assert_eq!(inline_code_font(&heading).family, FontFamily::Name("code-label-medium".into()));
     }
     #[test]
     fn unfinished_and_long_fences() {

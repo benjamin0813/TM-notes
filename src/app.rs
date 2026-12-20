@@ -4,26 +4,30 @@ use std::{cell::Cell, collections::HashSet, path::{Path, PathBuf}};
 
 thread_local! { static DARK: Cell<bool> = const { Cell::new(false) }; }
 pub(crate) fn dark() -> bool { DARK.with(Cell::get) }
-pub(crate) fn ink() -> Color32 { if dark() { Color32::from_rgb(239, 230, 210) } else { Color32::from_rgb(17, 17, 17) } }
-pub(crate) fn muted() -> Color32 { if dark() { Color32::from_rgb(154, 140, 114) } else { Color32::from_rgb(107, 93, 68) } }
-pub(crate) fn accent() -> Color32 { if dark() { Color32::from_rgb(201, 162, 115) } else { Color32::from_rgb(90, 61, 36) } }
-pub(crate) fn canvas() -> Color32 { if dark() { Color32::from_rgb(28, 24, 18) } else { Color32::from_rgb(234, 223, 198) } }
-pub(crate) fn paper() -> Color32 { if dark() { Color32::from_rgb(38, 33, 26) } else { Color32::from_rgb(243, 234, 211) } }
-fn sidebar() -> Color32 { if dark() { Color32::from_rgb(21, 18, 13) } else { Color32::from_rgb(224, 211, 180) } }
-fn border() -> Color32 { if dark() { Color32::from_rgb(58, 51, 38) } else { Color32::from_rgb(205, 191, 155) } }
-pub(crate) fn soft() -> Color32 { if dark() { Color32::from_rgb(59, 47, 33) } else { Color32::from_rgb(226, 211, 178) } }
+pub(crate) fn ink() -> Color32 { if dark() { Color32::from_rgb(228, 234, 246) } else { Color32::from_rgb(23, 32, 49) } }
+pub(crate) fn muted() -> Color32 { if dark() { Color32::from_rgb(123, 136, 163) } else { Color32::from_rgb(91, 104, 128) } }
+pub(crate) fn accent() -> Color32 { if dark() { Color32::from_rgb(61, 95, 181) } else { Color32::from_rgb(49, 78, 155) } }
+pub(crate) fn canvas() -> Color32 { if dark() { Color32::from_rgb(10, 14, 24) } else { Color32::from_rgb(245, 247, 252) } }
+pub(crate) fn paper() -> Color32 { canvas() }
+fn sidebar() -> Color32 { canvas() }
+fn border() -> Color32 { if dark() { Color32::from_rgb(36, 47, 68) } else { Color32::from_rgb(207, 215, 230) } }
+pub(crate) fn soft() -> Color32 { if dark() { Color32::from_rgb(20, 26, 38) } else { Color32::from_rgb(230, 235, 247) } }
+pub(crate) fn pill() -> Color32 { blend(canvas(), accent(), 0.16) }
 fn error_color() -> Color32 { if dark() { Color32::from_rgb(255, 155, 143) } else { Color32::from_rgb(159, 54, 39) } }
 fn apply_theme(ctx: &egui::Context, is_dark: bool) {
     DARK.with(|v| v.set(is_dark));
     let mut style = (*ctx.style()).clone();
-    style.override_font_id = Some(crate::markdown::ui_font(15.0));
-    style.spacing.item_spacing = Vec2::new(10.0, 10.0);
+    style.override_font_id = Some(crate::markdown::ui_font(13.0));
+    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
     style.visuals = if is_dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     style.visuals.panel_fill = canvas();
     style.visuals.window_fill = paper();
     style.visuals.override_text_color = Some(ink());
     style.visuals.selection.bg_fill = accent().gamma_multiply(0.45);
-    style.visuals.widgets.inactive.bg_fill = soft();
+    style.visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
+    style.visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+    style.visuals.widgets.hovered.bg_stroke = Stroke::NONE;
+    style.visuals.widgets.active.bg_stroke = Stroke::NONE;
     style.visuals.widgets.hovered.bg_fill = soft();
     ctx.set_style(style);
 }
@@ -60,6 +64,8 @@ pub struct NotesApp {
     image_cache: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     linked_folder_parent: Option<Option<String>>,
     linked_folder_name: String,
+    title_hover: bool,
+    compact_library: bool,
 }
 impl NotesApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -77,9 +83,9 @@ impl NotesApp {
             search_query: String::new(), dirty: false, confirm_open: false,
             status: "Listo para escribir".to_owned(), error: None,
             dark_mode, settings_open: false, delete_item: None, pending_path: None,
-            caret: None, cursor_char: 0, caret_changed: 0.0,
+            caret: None, cursor_char: usize::MAX, caret_changed: 0.0,
             linked: None, dragging: None, hover_target: None, image_cache: Default::default(),
-            linked_folder_parent: None, linked_folder_name: String::new(),
+            linked_folder_parent: None, linked_folder_name: String::new(), title_hover: false, compact_library: false,
         };
         if let Some(path) = std::env::args_os().nth(1).map(PathBuf::from) { app.request_path(path); }
         app
@@ -362,7 +368,7 @@ impl NotesApp {
 
     fn select_note(&mut self, id: String) {
         self.caret = None;
-        self.cursor_char = 0;
+        self.cursor_char = usize::MAX;
         self.selected_folder = self
             .workspace
             .note(&id)
@@ -372,84 +378,110 @@ impl NotesApp {
 
     fn show_toolbar(&mut self, ctx: &egui::Context) {
         let mut action = None;
-        egui::TopBottomPanel::top("toolbar").frame(
-            egui::Frame::new().fill(paper()).inner_margin(egui::Margin::symmetric(22, 12))
+        egui::TopBottomPanel::top("toolbar").show_separator_line(false).frame(
+            egui::Frame::new().fill(canvas()).inner_margin(egui::Margin { left: 22, right: 18, top: 0, bottom: 0 })
         ).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("T&M").font(crate::markdown::display_font(24.0)).color(accent()));
-                ui.label(RichText::new("NOTES").size(12.0).strong().color(ink()));
-                ui.add_space(12.0);
-                ui.label(RichText::new(self.current_path.as_deref().map(file_name).unwrap_or("Cuaderno sin guardar")).size(13.0).color(muted()));
+            intro(ui, "header-intro", 0.0, 0.7);
+            ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 56.0), Layout::left_to_right(Align::Center), |ui| {
+                tracked_label(ui, "T&M", crate::markdown::display_font(24.0), accent(), 0.5);
+                tracked_label(ui, "NOTES", crate::markdown::ui_semibold(11.0), ink(), 1.5);
+                if ui.ctx().screen_rect().width() <= 760.0 {
+                    if toolbar_button(ui, Icon::Note, "Biblioteca", false) { action = Some(5); }
+                }
+                if ui.ctx().screen_rect().width() > 760.0 {
+                ui.add_space(6.0);
+                let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
+                let pulse = if self.dirty { 0.55 + 0.45 * (ui.input(|i| i.time) as f32 * 4.8).sin() } else { 1.0 };
+                ui.painter().circle_filled(dot.center(), 3.0, if self.dirty { accent().gamma_multiply(pulse) } else { muted() });
+                ui.label(RichText::new(if self.dirty { "Cambios sin guardar" } else {
+                    self.current_path.as_deref().map(file_name).unwrap_or("Cuaderno sin guardar")
+                }).font(crate::markdown::ui_font(12.0)).color(muted()));
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if action_button(ui, Icon::Settings, "Ajustes", false) { action = Some(4); }
-                    if action_button(ui, Icon::Save, "Guardar", true) { action = Some(0); }
-                    if action_button(ui, Icon::Open, "Abrir", false) { action = Some(1); }
-                    if action_button(ui, Icon::Folder, "Carpeta", false) { action = Some(2); }
-                    if action_button(ui, Icon::Plus, "Nueva nota", false) { action = Some(3); }
+                    if toolbar_button(ui, Icon::Settings, "Ajustes", false) { action = Some(4); }
+                    if toolbar_button(ui, Icon::Save, "Guardar", true) { action = Some(0); }
+                    if toolbar_button(ui, Icon::Open, "Abrir", false) { action = Some(1); }
+                    if toolbar_button(ui, Icon::Folder, "Carpeta", false) { action = Some(2); }
+                    if toolbar_button(ui, Icon::Plus, "Nueva nota", false) { action = Some(3); }
                 });
             });
         });
         match action {
             Some(0) => self.save(), Some(1) => self.request_open(),
             Some(2) => self.new_folder(), Some(3) => self.new_note(),
-            Some(4) => self.settings_open = true, _ => {}
+            Some(4) => self.settings_open = true, Some(5) => self.compact_library = !self.compact_library, _ => {}
         }
+        if self.dirty { ctx.request_repaint_after(std::time::Duration::from_millis(50)); }
     }
     fn show_sidebar(&mut self, ctx: &egui::Context) {
+        if ctx.screen_rect().width() <= 760.0 && !self.compact_library { self.hover_target = None; return; }
         let mut action = None;
         let mut target = None;
         let mut link_action = None;
         let dragging = self.dragging.is_some();
-        egui::SidePanel::left("sidebar").exact_width(272.0).resizable(false).frame(
-            egui::Frame::default().fill(sidebar()).stroke(Stroke::new(1.0, border())).inner_margin(egui::Margin::symmetric(18, 18))
+        egui::SidePanel::left("sidebar").exact_width(250.0).resizable(false).show_separator_line(false).frame(
+            egui::Frame::new().fill(sidebar()).inner_margin(egui::Margin { left: 14, right: 14, top: 0, bottom: 32 })
         ).show(ctx, |ui| {
-            ui.label(RichText::new("BIBLIOTECA").size(11.0).strong().color(muted()));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                icon(ui, Icon::Search, muted());
-                ui.add(egui::TextEdit::singleline(&mut self.search_query).hint_text("Buscar notas"));
-            });
-            ui.add_space(10.0);
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.label(RichText::new("CUADERNO ACTUAL").size(11.0).strong().color(muted()));
-                let root = ui.add_sized([ui.available_width(), 26.0],
-                    egui::Label::new(RichText::new("Raíz del cuaderno").color(accent())).sense(Sense::click()));
-                drop_zone(ui, &root, &mut target, DropTarget { folder: None, linked: false }, dragging);
-                if root.clicked() { action = Some(TreeAction::Root); }
-                render_tree(ui, &self.workspace, None, &self.search_query,
-                    self.selected_note.as_deref(), false, 0, &mut action, &mut target, dragging);
-                ui.add_space(12.0);
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    if ui.small_button("Vincular…").clicked() { link_action = Some(false); }
-                    if ui.small_button("Nuevo destino…").clicked() { link_action = Some(true); }
+            intro(ui, "sidebar-intro", 0.1, 0.8);
+            ui.add_space(42.0);
+            cap_label(ui, "Biblioteca");
+            egui::Frame::new().fill(soft()).corner_radius(12).inner_margin(egui::Margin::symmetric(12, 0)).show(ui, |ui| {
+                ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 34.0), Layout::left_to_right(Align::Center), |ui| {
+                    icon(ui, Icon::Search, muted());
+                    ui.add(egui::TextEdit::singleline(&mut self.search_query).font(crate::markdown::ui_font(13.5))
+                        .hint_text("Buscar notas").margin(egui::Margin::ZERO).frame(false).desired_width(ui.available_width()));
                 });
-                if let Some(linked) = self.linked.as_ref() {
-                    ui.push_id("linked-notebook", |ui| {
-                        ui.label(RichText::new(file_name(&linked.path)).strong().color(accent()));
-                        ui.horizontal(|ui| {
-                            if ui.small_button("+ Carpeta").clicked() { action = Some(TreeAction::LinkedFolder(None)); }
-                        });
-                        let root = ui.add_sized([ui.available_width(), 26.0],
-                            egui::Label::new(RichText::new("Raíz del destino").color(accent())).sense(Sense::hover()));
-                        drop_zone(ui, &root, &mut target, DropTarget { folder: None, linked: true }, dragging);
-                        render_tree(ui, &linked.workspace, None, "", None, true, 0, &mut action, &mut target, dragging);
+            });
+            ui.add_space(9.0);
+            let height = (ui.available_height() - 32.0).max(40.0);
+            ui.allocate_ui(Vec2::new(ui.available_width(), height), |ui| {
+                egui::ScrollArea::vertical().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .auto_shrink([false, false]).show(ui, |ui| {
+                    cap_label(ui, "Cuaderno actual");
+                    let root = ui.allocate_ui_with_layout(Vec2::new(ui.available_width(), 20.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.add_space(8.0);
+                        ui.add(egui::Label::new(RichText::new("Raíz del cuaderno").font(crate::markdown::ui_medium(14.0)).color(accent())).sense(Sense::click()))
+                    }).inner;
+                    drop_zone(ui, &root, &mut target, DropTarget { folder: None, linked: false }, dragging);
+                    if root.clicked() { action = Some(TreeAction::Root); }
+                    render_tree(ui, &self.workspace, None, &self.search_query,
+                        self.selected_note.as_deref(), false, 0, &mut action, &mut target, dragging);
+                    ui.add_space(10.0);
+                    separator_line(ui);
+                    ui.add_space(5.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if chip_button(ui, "Vincular…").clicked() { link_action = Some(false); }
+                        if chip_button(ui, "Nuevo destino…").clicked() { link_action = Some(true); }
                     });
-                }
-                ui.add_space(6.0);
-                ui.label(RichText::new("Arrastra documentos a una carpeta o cuaderno.").size(11.0).color(muted()));
+                    if let Some(linked) = self.linked.as_ref() {
+                        ui.add_space(12.0);
+                        ui.push_id("linked-notebook", |ui| {
+                            cap_label(ui, file_name(&linked.path));
+                            ui.horizontal(|ui| {
+                                if chip_button(ui, "+ Carpeta").clicked() { action = Some(TreeAction::LinkedFolder(None)); }
+                            });
+                            let root = ui.add_sized([ui.available_width(), 28.0],
+                                egui::Label::new(RichText::new("Raíz del destino").color(accent())).sense(Sense::hover()));
+                            drop_zone(ui, &root, &mut target, DropTarget { folder: None, linked: true }, dragging);
+                            render_tree(ui, &linked.workspace, None, "", None, true, 0, &mut action, &mut target, dragging);
+                        });
+                    }
+                    ui.add_space(8.0);
+                    ui.add(egui::Label::new(RichText::new("Arrastra documentos a una carpeta o cuaderno.")
+                        .font(crate::markdown::ui_font(11.5)).color(muted())).wrap());
+                });
             });
             if self.selected_note.is_none() {
                 if let Some(id) = self.selected_folder.as_deref() {
                     if let Some(folder) = self.workspace.folder_mut(id) {
-                        ui.label(RichText::new("CARPETA SELECCIONADA").size(10.0).strong().color(muted()));
+                        ui.label(RichText::new("Carpeta seleccionada").font(crate::markdown::ui_font(11.5)).color(muted()));
                         if ui.text_edit_singleline(&mut folder.name).changed() { self.dirty = true; }
                     }
                 }
             }
-            ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                ui.label(RichText::new(if self.dirty { "Cambios sin guardar" } else { "Todo guardado" }).size(12.0).color(muted()));
-            });
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(RichText::new(if self.dirty { "Sin guardar" } else { "Todo guardado" })
+                .font(crate::markdown::ui_medium(11.5)).color(if self.dirty { accent() } else { muted() })));
         });
         self.hover_target = target;
         match action {
@@ -469,45 +501,58 @@ impl NotesApp {
         if let Some(create) = link_action { self.link_notebook(create); }
     }
     fn show_editor(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(canvas())
-            .inner_margin(egui::Margin::symmetric(26, 18))).show(ctx, |ui| {
-            let selected = self.selected_note.clone();
-            let sheet_height = (ui.available_height() - 38.0).max(140.0);
-            egui::Frame::new().fill(paper()).stroke(Stroke::new(1.0, border()))
-                .corner_radius(18).inner_margin(egui::Margin::symmetric(34, 24)).show(ui, |ui| {
-                ui.set_min_height((sheet_height - 48.0).max(90.0));
-                ui.set_min_width((ui.available_width()).max(1.0));
+        let margin = if ctx.screen_rect().width() <= 760.0 { egui::Margin::same(22) }
+            else { egui::Margin { left: 56, right: 40, top: 58, bottom: 40 } };
+        egui::CentralPanel::default().frame(
+            egui::Frame::new().fill(canvas()).inner_margin(margin)
+        ).show(ctx, |ui| {
+            egui::ScrollArea::vertical().scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .auto_shrink([false, false]).show(ui, |ui| {
+                let rise = intro(ui, "editor-intro", 0.15, 0.9);
+                ui.add_space((1.0-rise)*22.0);
+                let selected = self.selected_note.clone();
+                let editable_title = self.current_path.as_deref().is_none_or(|p| is_mdfz(p) || is_mdiz(p));
+                let mut changed = false;
                 if let Some(id) = selected.as_deref() {
-                    let editable_title = self.current_path.as_deref().is_none_or(|p| is_mdfz(p) || is_mdiz(p));
-                    let mut changed = false;
                     if let Some(note) = self.workspace.note_mut(id) {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(if self.current_path.as_deref().is_some_and(is_mdfz) { "CUADERNO MDFZ" } else if self.current_path.as_deref().is_some_and(is_mdiz) { "MARKDOWN MDIZ" } else { "DOCUMENTO" })
-                                .font(crate::markdown::ui_font(12.0)).color(accent()));
+                            tracked_label(ui, "DOCUMENTO", crate::markdown::ui_medium(11.5), accent(), 1.0);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let words = note.body.split_whitespace().count();
+                                let words = crate::markdown::word_count(&note.body);
                                 ui.label(RichText::new(if words == 1 { "1 palabra".to_owned() } else { format!("{words} palabras") })
-                                    .font(crate::markdown::ui_font(13.0)).color(muted()));
+                                    .font(crate::markdown::ui_font(12.0)).color(muted()));
                             });
                         });
-                        ui.add_space(12.0);
+                        ui.add_space(16.0);
+                        let title_hover = ui.ctx().animate_bool_with_time(egui::Id::new(("title-hover", id)), self.title_hover, 0.4);
                         if editable_title {
-                            changed |= ui.add(egui::TextEdit::singleline(&mut note.title)
-                                .font(crate::markdown::display_font(38.0)).text_color(ink())
-                                .hint_text("Sin título").desired_width(f32::INFINITY).frame(false)).changed();
+                            let mut title_layout = |ui: &egui::Ui, text: &str, width: f32| {
+                                let mut job = egui::text::LayoutJob::default();
+                                job.wrap.max_width = width;
+                                job.append(text, 0.0, egui::text::TextFormat {
+                                    font_id: crate::markdown::display_font(44.0), color: ink(),
+                                    extra_letter_spacing: -0.3 + 1.5*title_hover, ..Default::default()
+                                });
+                                ui.fonts(|fonts| fonts.layout_job(job))
+                            };
+                            let title = ui.add(egui::TextEdit::singleline(&mut note.title)
+                                .font(crate::markdown::display_font(44.0)).text_color(ink())
+                                .hint_text("Sin título").desired_width(f32::INFINITY).margin(egui::Margin::ZERO).frame(false).layouter(&mut title_layout));
+                            self.title_hover = title.hovered() || title.has_focus();
+                            changed |= title.changed();
                         } else {
-                            ui.label(RichText::new(&note.title).font(crate::markdown::display_font(38.0)).color(ink()));
+                            ui.label(RichText::new(&note.title).font(crate::markdown::display_font(44.0)).color(ink()));
                         }
+                        ui.add_space(4.0);
                         ui.horizontal_wrapped(|ui| {
-                            if ui.small_button("Adjuntar imagen…").clicked() {
+                            if chip_button(ui, "Adjuntar imagen…").clicked() {
                                 if let Some(path) = rfd::FileDialog::new().add_filter("Imágenes PNG y JPEG", &["png", "jpg", "jpeg"]).pick_file() {
                                     match crate::document::attach_image(note, &path) {
-                                        Ok(()) => changed = true,
-                                        Err(error) => self.error = Some(error),
+                                        Ok(()) => changed = true, Err(error) => self.error = Some(error),
                                     }
                                 }
                             }
-                            if ui.small_button("Exportar .mdiz…").clicked() {
+                            if chip_button(ui, "Exportar .mdiz…").clicked() {
                                 if let Some(path) = rfd::FileDialog::new().set_title("Exportar Markdown con imágenes")
                                     .add_filter("Markdown con imágenes", &["mdiz"]).set_file_name("Documento.mdiz").save_file() {
                                     let path = with_default_extension(path, "mdiz");
@@ -519,28 +564,38 @@ impl NotesApp {
                                 }
                             }
                         });
-                        ui.add_space(8.0);
+                        ui.add_space(19.0);
                         let cursor_char = self.cursor_char;
                         let mut layouter = |ui: &egui::Ui, text: &str, width: f32| {
                             let job = crate::markdown::layout(text, width, cursor_char);
                             ui.fonts(|fonts| fonts.layout_job(job))
                         };
-                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                             let code_layer = ui.painter().add(egui::Shape::Noop);
                             let output = ui.scope(|ui| {
                                 ui.visuals_mut().text_cursor.stroke = Stroke::NONE;
                                 egui::TextEdit::multiline(&mut note.body).id_salt(("paper-editor", id))
-                                    .font(crate::markdown::body_font(21.0)).text_color(ink())
-                                    .hint_text("Empieza a escribir…").desired_width(f32::INFINITY)
-                                    .desired_rows(12).frame(false).layouter(&mut layouter).show(ui)
+                                    .font(crate::markdown::body_font(22.0)).text_color(ink())
+                                    .hint_text("Empieza a escribir…").desired_width(f32::INFINITY).margin(egui::Margin::ZERO)
+                                    .desired_rows(8).frame(false).layouter(&mut layouter).show(ui)
                             }).inner;
                             ui.painter().set(code_layer, egui::Shape::Vec(crate::markdown::code_shapes(
-                                &output.galley, output.galley_pos, output.text_clip_rect, output.response.rect.width())));
+                                &output.galley, output.galley_pos, output.text_clip_rect, output.response.rect.width(),
+                                ui.input(|i| i.pointer.hover_pos()))));
                             let code_cursor = if output.response.has_focus() {
                                 output.cursor_range.map_or(usize::MAX, |range| range.primary.ccursor.index)
                             } else { usize::MAX };
                             crate::markdown::code_controls(ui, &output.galley, output.galley_pos,
                                 output.text_clip_rect, output.response.rect.width(), output.response.id, code_cursor);
+                            if !output.response.changed() {
+                                if let Some(index) = crate::markdown::document_controls(ui, &output.galley, output.galley_pos,
+                                    output.text_clip_rect, output.response.id, code_cursor) {
+                                    if let Some((byte, ch)) = note.body.char_indices().nth(index) {
+                                        let value = if ch == ' ' { "x" } else { " " };
+                                        note.body.replace_range(byte..byte+ch.len_utf8(), value);
+                                        changed = true;
+                                    }
+                                }
+                            }
                             changed |= output.response.changed();
                             if output.response.has_focus() {
                                 if let Some(range) = output.cursor_range {
@@ -568,7 +623,7 @@ impl NotesApp {
                                         }
                                         if distance > 0.35 { ui.ctx().request_repaint(); }
                                         else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
-                                    } else { self.caret = None; }
+                                    } else { self.caret = None; self.cursor_char = usize::MAX; }
                                 }
                             } else { self.caret = None; }
                             for image in &note.attachments {
@@ -586,22 +641,9 @@ impl NotesApp {
                                     ui.label(RichText::new("Imagen no disponible").color(muted()));
                                 }
                             }
-                        });
                     }
                     if changed { self.dirty = true; }
                 } else { self.empty_state(ui); }
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if self.current_path.as_deref().is_none_or(is_mdfz) {
-                    ui.label(RichText::new("CREADOR").font(crate::markdown::ui_font(12.0)).color(muted()));
-                    if ui.add(egui::TextEdit::singleline(&mut self.workspace.creator).desired_width(150.0).frame(false)).changed() {
-                        self.dirty = true;
-                    }
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(RichText::new(&self.status).font(crate::markdown::ui_font(12.0)).color(muted()));
-                });
             });
         });
     }
@@ -739,7 +781,7 @@ fn settings_path() -> Option<PathBuf> {
     root.map(|p| p.join("tm-notes").join("appearance"))
 }
 fn read_dark_mode() -> bool {
-    settings_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|s| s.trim() == "dark")
+    settings_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|s| s.trim() == "dark").unwrap_or(true)
 }
 fn write_dark_mode(dark_mode: bool) {
     if let Some(path) = settings_path() {
@@ -788,11 +830,8 @@ fn render_tree(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, q
             ui.add_space((depth as f32 * 8.0).min(24.0));
             let selected = selected_note == Some(note.id.as_str());
             let id = ui.make_persistent_id(("note", linked, &note.id));
-            let amount = ui.ctx().animate_bool(id.with("selected"), selected);
-            let fill = blend(paper(), soft(), amount);
             let title = if note.title.trim().is_empty() { "Sin título" } else { &note.title };
-            let response = ui.add(egui::Button::new(RichText::new(title).size(14.0).color(ink()))
-                .fill(fill).corner_radius(8).sense(Sense::click_and_drag()));
+            let response = tree_note_button(ui, title, selected, id);
             if response.drag_started() {
                 *action = Some(TreeAction::StartDrag(DragNote { id: note.id.clone(), linked }));
             } else if response.clicked() && !linked {
@@ -808,7 +847,7 @@ fn render_tree(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, q
         });
     }
 }
-fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
+pub(crate) fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
     let a = a.to_array(); let b = b.to_array(); let t = t.clamp(0.0, 1.0);
     let c = |i: usize| (a[i] as f32 * (1.0-t) + b[i] as f32*t).round() as u8;
     Color32::from_rgba_unmultiplied(c(0), c(1), c(2), c(3))
@@ -818,29 +857,165 @@ fn menu_entry(ui: &mut egui::Ui, glyph: Icon, label: &str) -> bool {
     if clicked { ui.close_menu(); }
     clicked
 }
-fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
-    let label_width = ui.fonts(|fonts| fonts.layout_no_wrap(label.to_owned(), crate::markdown::ui_font(15.0), ink()).size().x);
-    let width = label_width + 48.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::click());
-    let hover = ui.ctx().animate_bool(response.id.with("hover"), response.hovered());
-    let fill = if primary { blend(accent(), accent().gamma_multiply(0.85), hover) }
-        else { blend(Color32::TRANSPARENT, soft(), hover) };
-    let radius = egui::CornerRadius::same(18);
-    ui.painter().rect_filled(rect, radius, fill);
-    if !primary && hover > 0.01 {
-        ui.painter().rect_stroke(rect, radius, Stroke::new(hover, border()), egui::StrokeKind::Inside);
+fn intro(ui: &mut egui::Ui, id: &'static str, delay: f64, duration: f64) -> f32 {
+    let key = egui::Id::new(id);
+    let now = ui.input(|i| i.time);
+    let start = ui.ctx().data_mut(|d| {
+        if let Some(start) = d.get_temp::<f64>(key) { start }
+        else { d.insert_temp(key, now); now }
+    });
+    let t = ((now-start-delay)/duration).clamp(0.0, 1.0) as f32;
+    let eased = 1.0 - (1.0-t).powi(3);
+    ui.set_opacity(eased);
+    if t < 1.0 { ui.ctx().request_repaint(); }
+    eased
+}
+
+fn tracked_label(ui: &mut egui::Ui, text: &str, font: FontId, color: Color32, spacing: f32) -> egui::Response {
+    let mut job = egui::text::LayoutJob::default();
+    job.append(text, 0.0, egui::text::TextFormat { font_id: font, color,
+        extra_letter_spacing: spacing, ..Default::default() });
+    ui.label(job)
+}
+
+fn cap_label(ui: &mut egui::Ui, text: &str) {
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        tracked_label(ui, &text.to_uppercase(), crate::markdown::ui_semibold(10.5), muted(), 1.2);
+    });
+}
+
+fn separator_line(ui: &mut egui::Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), Sense::hover());
+    for i in 0..24 {
+        let t = (i as f32 + 0.5) / 24.0;
+        let c = blend(canvas(), border(), (t * std::f32::consts::PI).sin());
+        ui.painter().line_segment([egui::pos2(rect.left()+rect.width()*i as f32/24.0, rect.center().y),
+            egui::pos2(rect.left()+rect.width()*(i+1) as f32/24.0, rect.center().y)], Stroke::new(1.0, c));
     }
-    let color = if primary { if dark() { canvas() } else { paper() } } else { ink() };
-    let icon_center = rect.left_center() + Vec2::new(17.0, 0.0);
-    paint_icon(ui, glyph, icon_center - Vec2::splat(7.0), color);
-    ui.painter().text(
-        rect.left_center() + Vec2::new(34.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        label,
-        crate::markdown::ui_font(15.0),
-        color,
-    );
+}
+
+fn button_ripple(ui: &egui::Ui, response: &egui::Response, rect: egui::Rect) {
+    let id = response.id.with("ripple");
+    let now = ui.input(|i| i.time);
+    if response.clicked() {
+        let position = ui.input(|i| i.pointer.interact_pos()).unwrap_or(rect.center());
+        ui.ctx().data_mut(|d| d.insert_temp(id, (now, position)));
+    }
+    if let Some((start, pos)) = ui.ctx().data(|d| d.get_temp::<(f64, egui::Pos2)>(id)) {
+        let t = ((now-start) / 0.7).clamp(0.0, 1.0) as f32;
+        if t < 1.0 {
+            ui.painter().with_clip_rect(rect).circle_filled(pos, 130.0*t,
+                Color32::from_rgba_unmultiplied(215, 228, 255, ((1.0-t)*35.0) as u8));
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+fn chip_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let font = crate::markdown::ui_font(12.5);
+    let width = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), ink()).size().x) + 24.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 27.0), Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.25);
+    let painted = rect.translate(egui::vec2(0.0, -3.0*hover));
+    if hover > 0.0 {
+        ui.painter().rect_filled(painted.expand(3.0*hover), 11, Color32::from_black_alpha((35.0*hover) as u8));
+    }
+    ui.painter().rect_filled(painted, 9, blend(soft(), pill(), hover));
+    ui.painter().text(painted.center(), egui::Align2::CENTER_CENTER, label, font,
+        blend(ink(), accent(), hover));
+    button_ripple(ui, &response, rect);
+    response
+}
+
+fn toolbar_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
+    if ui.ctx().screen_rect().width() > 760.0 { return action_button(ui, glyph, label, primary); }
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.25);
+    if primary || hover > 0.0 {
+        ui.painter().rect_filled(rect, 17, if primary { accent() } else { soft() });
+    }
+    paint_icon_transformed(ui, glyph, rect.center()-Vec2::splat(7.0), if primary {
+        Color32::from_rgb(242, 246, 255)
+    } else { ink() }, 1.0+0.2*hover, 0.2*hover);
+    button_ripple(ui, &response, rect);
+    let clicked = response.clicked();
+    response.on_hover_text(label);
+    clicked
+}
+
+fn action_button(ui: &mut egui::Ui, glyph: Icon, label: &str, primary: bool) -> bool {
+    let font = crate::markdown::ui_medium(13.5);
+    let width = ui.fonts(|f| f.layout_no_wrap(label.to_owned(), font.clone(), ink()).size().x) + 51.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 34.0), Sense::click());
+    let hover = ui.ctx().animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.25);
+    let painted = rect.translate(egui::vec2(0.0, -3.0*hover));
+    if hover > 0.0 {
+        ui.painter().rect_filled(painted.expand(4.0*hover), 20, Color32::from_black_alpha((40.0*hover) as u8));
+        ui.painter().rect_filled(painted.expand(1.5*hover), 19, Color32::from_black_alpha((35.0*hover) as u8));
+    }
+    let fill = if primary { accent() } else { blend(Color32::TRANSPARENT, soft(), hover) };
+    ui.painter().rect_filled(painted, 18, fill);
+    if hover > 0.0 && !primary {
+        let pointer = ui.input(|i| i.pointer.hover_pos()).unwrap_or(painted.center());
+        let p = egui::pos2(pointer.x.clamp(painted.left()+8.0, painted.right()-8.0), painted.center().y);
+        ui.painter().with_clip_rect(painted).circle_filled(p, 24.0*hover,
+            Color32::from_rgba_unmultiplied(61, 95, 181, (35.0*hover) as u8));
+    }
+    let color = if primary { Color32::from_rgb(242, 246, 255) } else { blend(ink(), accent(), hover) };
+    let center = painted.left_center() + Vec2::new(17.0, -hover);
+    let angle = match glyph {
+        Icon::Plus => std::f32::consts::PI * hover,
+        Icon::Settings => std::f32::consts::FRAC_PI_2 * hover,
+        _ => 0.2 * hover,
+    };
+    paint_icon_transformed(ui, glyph, center - Vec2::splat(7.0), color, 1.0 + 0.3*hover, angle);
+    ui.painter().text(painted.left_center()+Vec2::new(33.0, 0.0), egui::Align2::LEFT_CENTER, label, font, color);
+    button_ripple(ui, &response, rect);
     response.clicked()
+}
+
+fn gradient_row(ui: &egui::Ui, rect: egui::Rect, amount: f32) {
+    let mut mesh = egui::Mesh::default();
+    let left = blend(canvas(), accent(), 0.24*amount);
+    let right = blend(canvas(), accent(), 0.04*amount);
+    mesh.colored_vertex(rect.center(), blend(left, right, 0.5));
+    let radius = 10.0_f32.min(rect.height()*0.5);
+    let corners = [
+        (egui::pos2(rect.left()+radius, rect.top()+radius), std::f32::consts::PI),
+        (egui::pos2(rect.right()-radius, rect.top()+radius), 1.5*std::f32::consts::PI),
+        (egui::pos2(rect.right()-radius, rect.bottom()-radius), 0.0),
+        (egui::pos2(rect.left()+radius, rect.bottom()-radius), 0.5*std::f32::consts::PI),
+    ];
+    for (center, start) in corners {
+        for step in 0..=5 {
+            let angle = start + step as f32 * std::f32::consts::FRAC_PI_2 / 5.0;
+            let p = center + Vec2::angled(angle)*radius;
+            let t = ((p.x-rect.left())/rect.width()).clamp(0.0, 1.0);
+            mesh.colored_vertex(p, blend(left, right, t));
+        }
+    }
+    let count = mesh.vertices.len() as u32;
+    for i in 1..count { mesh.add_triangle(0, i, if i+1 == count { 1 } else { i+1 }); }
+    ui.painter().add(egui::Shape::mesh(mesh));
+}
+
+fn tree_note_button(ui: &mut egui::Ui, title: &str, selected: bool, id: egui::Id) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click_and_drag());
+    let hover = ui.ctx().animate_bool_with_time(id.with("hover"), response.hovered(), 0.3);
+    let active = ui.ctx().animate_bool_with_time(id.with("active"), selected, 0.3);
+    if active > 0.0 { gradient_row(ui, rect, active); }
+    else if hover > 0.0 { ui.painter().rect_filled(rect, 10, soft().gamma_multiply(hover)); }
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.text(rect.left_center()+Vec2::new(12.0+4.0*hover, 0.0), egui::Align2::LEFT_CENTER, title,
+        crate::markdown::ui_font(13.5), if selected { Color32::WHITE } else { ink() });
+    if active > 0.0 || hover > 0.0 {
+        let time = ui.input(|i| i.time) as f32;
+        let pulse = if selected { 0.8 + 0.2*(time*2.6).sin() } else { hover*0.7 };
+        painter.circle_filled(rect.right_center()-Vec2::new(13.0, 0.0), 3.0*pulse, accent());
+        if selected { ui.ctx().request_repaint_after(std::time::Duration::from_millis(50)); }
+    }
+    response
 }
 
 fn icon(ui: &mut egui::Ui, glyph: Icon, color: Color32) {
@@ -849,13 +1024,22 @@ fn icon(ui: &mut egui::Ui, glyph: Icon, color: Color32) {
 }
 
 fn paint_icon(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color: Color32) {
+    paint_icon_transformed(ui, glyph, origin, color, 1.0, 0.0);
+}
+
+fn paint_icon_transformed(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color: Color32, scale: f32, angle: f32) {
     let painter = ui.painter();
-    let stroke = Stroke::new(1.7_f32, color);
+    let stroke = Stroke::new(1.2_f32 * scale, color);
+    let (sin, cos) = angle.sin_cos();
+    let point = |v: Vec2| {
+        let p = (v - Vec2::splat(7.0)) * scale;
+        origin + Vec2::splat(7.0) + Vec2::new(p.x*cos-p.y*sin, p.x*sin+p.y*cos)
+    };
     let line = |from: [f32; 2], to: [f32; 2]| {
         painter.line_segment(
             [
-                origin + Vec2::new(from[0], from[1]),
-                origin + Vec2::new(to[0], to[1]),
+                point(Vec2::new(from[0], from[1])),
+                point(Vec2::new(to[0], to[1])),
             ],
             stroke,
         );
@@ -888,7 +1072,7 @@ fn paint_icon(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color: Color32) {
             line([4.0, 5.0], [10.0, 5.0]);
         }
         Icon::Search => {
-            painter.circle_stroke(origin + Vec2::new(6.0, 6.0), 4.2, stroke);
+            painter.circle_stroke(point(Vec2::new(6.0, 6.0)), 4.2*scale, stroke);
             line([9.0, 9.0], [14.0, 14.0]);
         }
         Icon::Note => {
@@ -901,18 +1085,18 @@ fn paint_icon(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color: Color32) {
             line([4.0, 10.0], [10.0, 10.0]);
         }
         Icon::Settings => {
-            let center = origin + Vec2::splat(7.0);
+            let center = point(Vec2::splat(7.0));
             let mut points = Vec::with_capacity(32);
             for tooth in 0..8 {
                 for (offset, radius) in [(0.0_f32, 5.2_f32), (0.22, 7.0), (0.55, 7.0), (0.78, 5.2)] {
                     let angle = (tooth as f32 + offset) * std::f32::consts::TAU / 8.0;
-                    points.push(center + Vec2::angled(angle) * radius);
+                    points.push(point(Vec2::splat(7.0) + Vec2::angled(angle) * radius));
                 }
             }
             for i in 0..points.len() {
-                painter.line_segment([points[i], points[(i + 1) % points.len()]], Stroke::new(1.35, color));
+                painter.line_segment([points[i], points[(i + 1) % points.len()]], Stroke::new(1.2*scale, color));
             }
-            painter.circle_stroke(center, 2.25, Stroke::new(1.35, color));
+            painter.circle_stroke(center, 2.25*scale, Stroke::new(1.35, color));
         }
         Icon::Trash => {
             line([2.0,4.0],[13.0,4.0]); line([5.0,2.0],[10.0,2.0]);

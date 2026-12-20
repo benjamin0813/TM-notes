@@ -13,17 +13,17 @@ def render(size=256):
                             outline=outline, width=round(width*scale))
     def polygon(points, fill):
         d.polygon([(round(x*scale), round(y*scale)) for x,y in points], fill=fill)
-    rounded((12,12,244,244), 51, "#39291d")
-    rounded((15,15,241,241), 48, "#513b28", "#765b3e", 2)
-    rounded((52,43,196,214), 16, "#271c14")
-    rounded((56,41,194,207), 15, "#a67544")
-    rounded((65,45,190,199), 11, "#f1dfb8")
-    rounded((65,44,190,190), 11, "#e5cfa1")
-    rounded((65,44,79,190), 7, "#bd965f")
-    polygon([(146,44),(165,44),(165,83),(155.5,76),(146,83)], "#855137")
+    rounded((12,12,244,244), 51, "#070a12")
+    rounded((15,15,241,241), 48, "#121929", "#263650", 2)
+    rounded((52,43,196,214), 16, "#080d17")
+    rounded((56,41,194,207), 15, "#3d5fb5")
+    rounded((65,45,190,199), 11, "#d6e1fa")
+    rounded((65,44,190,190), 11, "#c4d2f1")
+    rounded((65,44,79,190), 7, "#819bd6")
+    polygon([(146,44),(165,44),(165,83),(155.5,76),(146,83)], "#3d5fb5")
     for y, end in [(104,165),(121,165),(138,151)]:
-        rounded((93,y,end,y+4), 2, "#967446")
-    rounded((80,190,185,193), 1.5, "#bd965f")
+        rounded((93,y,end,y+4), 2, "#5776bd")
+    rounded((80,190,185,193), 1.5, "#819bd6")
     return image.resize((size,size), Image.Resampling.LANCZOS)
 
 if __name__ == "__main__":
