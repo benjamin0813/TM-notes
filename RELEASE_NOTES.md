@@ -20,4 +20,8 @@ Esta versión alfa incorpora las funciones del editor de notas y los ajustes vis
 - macOS (.dmg)
 - Linux Debian/Ubuntu (.deb)
 
-La versión 0.2.0 es numéricamente anterior a 0.15.2. Si ya tienes instalada esa versión, puede ser necesario desinstalarla antes de instalar esta alfa. Los paquetes de Windows y macOS no están firmados digitalmente.
+El MSI utiliza internamente la versión 0.16.0 para actualizar instalaciones anteriores de 0.15.2. La aplicación sigue identificándose como v0.2.0 alpha. Los paquetes de Windows y macOS no están firmados digitalmente.
+
+### Instalador de Windows
+
+Se corrigió la numeración interna del MSI para que Windows reconozca la actualización desde 0.15.2. La compilación comprueba la instalación y actualización con el MSI anterior.

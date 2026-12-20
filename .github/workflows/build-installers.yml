@@ -45,11 +45,44 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:DOTNET_ROLL_FORWARD = 'Major'
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          $installerVersion = (Get-Content -Raw -LiteralPath 'packaging/windows/installer-version.txt').Trim()
+          [void][version]::Parse($installerVersion)
           $exe = (Resolve-Path 'target/release/tm-notes.exe').Path
           $icon = (Resolve-Path 'assets/TM-Notes.ico').Path
           New-Item -ItemType Directory -Force dist | Out-Null
-          & "$env:RUNNER_TEMP\wix\wix.exe" build packaging/windows/installer.wxs -arch x64 -d "AppExe=$exe" -d "Version=$version" -d "IconPath=$icon" -o "dist/TM-Notes-$version-Windows-x64.msi"
+          & "$env:RUNNER_TEMP\wix\wix.exe" build packaging/windows/installer.wxs -arch x64 -d "AppExe=$exe" -d "Version=$installerVersion" -d "IconPath=$icon" -o "dist/TM-Notes-$version-Windows-x64.msi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify Windows upgrade from 0.15.2
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $previousDir = Join-Path $env:RUNNER_TEMP 'previous-msi'
+          New-Item -ItemType Directory -Force $previousDir | Out-Null
+          gh release download v0.15.2-beta --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --dir $previousDir
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el MSI anterior' }
+          $previous = (Get-ChildItem -LiteralPath $previousDir -Filter '*.msi' | Select-Object -First 1).FullName
+          $current = (Get-ChildItem -LiteralPath dist -Filter '*.msi' | Select-Object -First 1).FullName
+          $expected = (Get-Content -Raw -LiteralPath 'packaging/windows/installer-version.txt').Trim()
+          function Invoke-MsiOperation($operation, $path) {
+            $process = Start-Process msiexec.exe -ArgumentList "$operation `"$path`" /qn /norestart" -Wait -PassThru
+            if ($process.ExitCode -notin @(0, 3010)) { throw "MSI devolvió $($process.ExitCode)" }
+          }
+          try {
+            Invoke-MsiOperation '/i' $previous
+            Invoke-MsiOperation '/i' $current
+            $installed = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+              Where-Object { $_.DisplayName -eq 'T&M Notes' })
+            if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne $expected) {
+              throw "La actualización no dejó instalada únicamente la versión MSI $expected"
+            }
+          } finally {
+            foreach ($path in @($current, $previous)) {
+              if ($path) { Start-Process msiexec.exe -ArgumentList "/x `"$path`" /qn /norestart" -Wait }
+            }
+          }
       - name: Build macOS application bundle
         if: matrix.platform == 'macos'
         run: cargo bundle --release --format osx
@@ -113,7 +146,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release create "v0.2.0-alpha" release/installer-windows/*.msi \
-            release/installer-macos/*.dmg release/installer-linux/*.deb \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "T&M Notes v0.2.0 alpha" --notes-file RELEASE_NOTES.md
+          tag="v0.2.0-alpha"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/installer-windows/*.msi --clobber
+            gh release edit "$tag" --prerelease --notes-file RELEASE_NOTES.md
+            gh api "repos/$GH_REPO/git/refs/tags/$tag" --method PATCH \
+              -f "sha=$GITHUB_SHA" -F force=true
+          else
+            gh release create "$tag" release/installer-windows/*.msi \
+              release/installer-macos/*.dmg release/installer-linux/*.deb \
+              --target "$GITHUB_SHA" --prerelease \
+              --title "T&M Notes v0.2.0 alpha" --notes-file RELEASE_NOTES.md
+          fi
