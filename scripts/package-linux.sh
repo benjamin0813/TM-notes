@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-version="$(awk -F '"' '/^version = / { print $2; exit }' "$root/Cargo.toml")"
+version="${TM_NOTES_PACKAGE_VERSION:-$(awk -F '"' '/^version = / { print $2; exit }' "$root/Cargo.toml")}"
 architecture="$(dpkg --print-architecture)"
 package_root="$root/target/deb-package"
 output="$root/target/tm-notes_${version}_${architecture}.deb"
