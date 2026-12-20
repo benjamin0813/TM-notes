@@ -21,6 +21,12 @@
         </Component>
       </Directory>
     </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopLink" Guid="E0E00B57-88BA-4E3A-AD95-E34300E8C801">
+        <Shortcut Id="DesktopShortcutLink" Name="T&amp;M Notes" Target="[#AppExe]" Icon="AppIcon" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="Software\T&amp;M Notes" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
     <Component Id="NotebookAssociation" Directory="INSTALLFOLDER" Guid="0E2FCE49-3E6E-4E3E-99A4-20DD48D4A0BA">
       <RegistryValue Root="HKLM" Key="Software\Classes\.mdfz" Type="string" Value="TmNotes.Notebook" KeyPath="yes" />
       <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Notebook" Type="string" Value="Cuaderno T&amp;M Notes" />
@@ -35,9 +41,90 @@
     </Component>
     <Feature Id="Main" Title="T&amp;M Notes" Level="1">
       <ComponentRef Id="Application" />
-      <ComponentRef Id="MenuShortcut" />
+
       <ComponentRef Id="NotebookAssociation" />
       <ComponentRef Id="MarkdownAssociation" />
     </Feature>
+    <Feature Id="DesktopShortcut" Title="Acceso directo en el escritorio" Level="1">
+      <ComponentRef Id="DesktopLink" />
+    </Feature>
+    <Feature Id="StartShortcut" Title="Acceso directo en Inicio" Level="1">
+      <ComponentRef Id="MenuShortcut" />
+    </Feature>
+
+    <Property Id="DESKTOPCHOICE" Value="1" />
+    <Property Id="STARTCHOICE" Value="1" />
+    <CustomAction Id="LaunchNotes" FileRef="AppExe" ExeCommand="" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
+    <UI Id="NotesInstallerUI">
+      <TextStyle Id="NotesNormal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="NotesTitle" FaceName="Segoe UI" Size="15" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="NotesNormal" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="SetupOptions" Width="370" Height="245" Title="Instalación de T&amp;M Notes">
+        <Control Id="Heading" Type="Text" X="20" Y="18" Width="330" Height="30" Text="{\NotesTitle}Instalar T&amp;M Notes" />
+        <Control Id="Question" Type="Text" X="20" Y="57" Width="330" Height="30" Text="¿Quieres instalar T&amp;M Notes en este equipo?" />
+        <Control Id="Options" Type="Text" X="20" Y="99" Width="330" Height="18" Text="Accesos directos" />
+        <Control Id="Desktop" Type="CheckBox" X="25" Y="123" Width="310" Height="20" Property="DESKTOPCHOICE" CheckBoxValue="1" Text="Crear acceso directo en el escritorio" />
+        <Control Id="Start" Type="CheckBox" X="25" Y="148" Width="310" Height="20" Property="STARTCHOICE" CheckBoxValue="1" Text="Crear acceso directo en el menú de inicio" />
+        <Control Id="Line" Type="Line" X="0" Y="208" Width="370" Height="0" />
+        <Control Id="Install" Type="PushButton" X="232" Y="218" Width="62" Height="20" Default="yes" Text="Instalar">
+          <Publish Event="AddLocal" Value="DesktopShortcut" Condition="DESKTOPCHOICE = &quot;1&quot;" Order="1" />
+          <Publish Event="Remove" Value="DesktopShortcut" Condition="NOT DESKTOPCHOICE" Order="2" />
+          <Publish Event="AddLocal" Value="StartShortcut" Condition="STARTCHOICE = &quot;1&quot;" Order="3" />
+          <Publish Event="Remove" Value="StartShortcut" Condition="NOT STARTCHOICE" Order="4" />
+          <Publish Event="EndDialog" Value="Return" Order="5" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="302" Y="218" Width="60" Height="20" Cancel="yes" Text="Cancelar">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="SetupMaintenance" Width="370" Height="180" Title="T&amp;M Notes">
+        <Control Id="Heading" Type="Text" X="20" Y="18" Width="330" Height="30" Text="{\NotesTitle}T&amp;M Notes está instalado" />
+        <Control Id="Description" Type="Text" X="20" Y="58" Width="330" Height="30" Text="Elige reparar o desinstalar la aplicación." />
+        <Control Id="Repair" Type="PushButton" X="20" Y="118" Width="80" Height="20" Default="yes" Text="Reparar">
+          <Publish Property="REINSTALL" Value="ALL" Order="1" />
+          <Publish Property="REINSTALLMODE" Value="omus" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="3" />
+        </Control>
+        <Control Id="Remove" Type="PushButton" X="110" Y="118" Width="90" Height="20" Text="Desinstalar">
+          <Publish Property="REMOVE" Value="ALL" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="270" Y="150" Width="80" Height="20" Cancel="yes" Text="Cancelar">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="SetupComplete" Width="370" Height="190" Title="T&amp;M Notes">
+        <Control Id="Heading" Type="Text" X="20" Y="18" Width="330" Height="35" Text="{\NotesTitle}T&amp;M notes instalado con éxito" ShowCondition="NOT REMOVE" />
+        <Control Id="Removed" Type="Text" X="20" Y="18" Width="330" Height="35" Text="{\NotesTitle}T&amp;M Notes desinstalado" Hidden="yes" ShowCondition="REMOVE" />
+        <Control Id="Description" Type="Text" X="20" Y="60" Width="330" Height="25" Text="El proceso ha terminado correctamente." />
+        <Control Id="Run" Type="CheckBox" X="25" Y="94" Width="310" Height="22" Property="RUNAPP" CheckBoxValue="1" Text="Ejecutar T&amp;M Notes al cerrar" Hidden="yes" ShowCondition="NOT REMOVE AND NOT Installed" />
+        <Control Id="Line" Type="Line" X="0" Y="145" Width="370" Height="0" />
+        <Control Id="Finish" Type="PushButton" X="280" Y="156" Width="72" Height="20" Default="yes" Cancel="yes" Text="Finalizar">
+          <Publish Event="DoAction" Value="LaunchNotes" Condition="RUNAPP = &quot;1&quot; AND NOT REMOVE AND NOT Installed" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="SetupMaintenance" Before="SetupOptions" Condition="Installed AND NOT REMOVE AND NOT REINSTALL AND NOT PATCH" />
+        <Show Dialog="SetupOptions" Before="ProgressDlg" Condition="NOT Installed" />
+        <Show Dialog="SetupComplete" OnExit="success" />
+      </InstallUISequence>
+      <Property Id="ARPNOMODIFY" Value="1" />
+    </UI>
+    <UIRef Id="NotesInstallerUI" />
+    <UIRef Id="WixUI_Common" />
   </Package>
 </Wix>

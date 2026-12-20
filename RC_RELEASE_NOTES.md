@@ -13,3 +13,9 @@
 ### Verificación
 
 12 pruebas automatizadas correctas. Se revisaron capturas de la interfaz nativa y de los efectos del botón Guardar. Los instaladores incluyen Windows (.msi), macOS (.dmg) y Linux Debian/Ubuntu (.deb).
+
+### Instalador de Windows
+
+- Pregunta si deseas instalar T&M Notes.
+- Opciones para crear accesos directos en el escritorio y el menú Inicio.
+- Pantalla final de instalación con opción para ejecutar la aplicación al cerrar.

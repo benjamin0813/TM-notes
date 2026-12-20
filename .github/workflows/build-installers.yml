@@ -44,13 +44,15 @@ jobs:
           dotnet tool install wix --version 4.0.6 --tool-path "$env:RUNNER_TEMP\wix"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:DOTNET_ROLL_FORWARD = 'Major'
+          & "$env:RUNNER_TEMP\wix\wix.exe" extension add --global WixToolset.UI.wixext/4.0.6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
           $installerVersion = (Get-Content -Raw -LiteralPath 'packaging/windows/installer-version.txt').Trim()
           [void][version]::Parse($installerVersion)
           $exe = (Resolve-Path 'target/release/tm-notes.exe').Path
           $icon = (Resolve-Path 'assets/TM-Notes.ico').Path
           New-Item -ItemType Directory -Force dist | Out-Null
-          & "$env:RUNNER_TEMP\wix\wix.exe" build packaging/windows/installer.wxs -arch x64 -d "AppExe=$exe" -d "Version=$installerVersion" -d "IconPath=$icon" -o "dist/TM-Notes-$version-Windows-x64.msi"
+          & "$env:RUNNER_TEMP\wix\wix.exe" build packaging/windows/installer.wxs -ext WixToolset.UI.wixext -arch x64 -d "AppExe=$exe" -d "Version=$installerVersion" -d "IconPath=$icon" -o "dist/TM-Notes-$version-Windows-x64.msi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Windows upgrades from beta and alpha
         if: matrix.platform == 'windows'
