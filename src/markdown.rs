@@ -256,6 +256,58 @@ pub fn layout(s: &str, width: f32, cursor_char: usize) -> LayoutJob {
     job
 }
 
+/// Markdown links open with the platform command modifier while editing.
+fn link_targets(source: &str) -> Vec<(usize, usize, &str)> {
+    let mut links = Vec::new();
+    let mut byte = 0;
+    while let Some(relative) = source[byte..].find('[') {
+        let start = byte + relative;
+        let rest = &source[start+1..];
+        let Some(mid) = rest.find("](") else { break; };
+        let url_start = start+1+mid+2;
+        let Some(end) = source[url_start..].find(')').map(|n| url_start+n) else { break; };
+        let url = &source[url_start..end];
+        let image = start > 0 && source.as_bytes()[start-1] == b'!';
+        if !image && !url.chars().any(char::is_whitespace)
+            && (url.starts_with("https://") || url.starts_with("http://") || url.starts_with("mailto:")) {
+            let first = source[..start+1].chars().count();
+            let last = source[..start+1+mid].chars().count();
+            if first < last { links.push((first, last, url)); }
+        }
+        byte = end+1;
+    }
+    links
+}
+
+pub fn link_controls(ui: &egui::Ui, galley: &egui::Galley, origin: egui::Pos2, clip: egui::Rect, id: egui::Id) {
+    if !ui.input(|i| i.modifiers.command) { return; }
+    for (start, end, url) in link_targets(&galley.job.text) {
+        let mut row: Option<egui::Rect> = None;
+        let mut row_number = 0;
+        let mut interact = |rect: egui::Rect, number: usize| {
+            let rect = rect.intersect(clip);
+            if !rect.is_positive() { return; }
+            let response = ui.interact(rect, id.with(("link", start, number)), egui::Sense::click());
+            crate::app::link_cursor(ui, &response);
+            if response.hovered() { response.clone().on_hover_text(url); }
+            if response.clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(url)); }
+        };
+        for index in start..end {
+            let here = cursor_rect(galley, index, origin);
+            let next = cursor_rect(galley, index+1, origin);
+            let cell = if (here.center().y-next.center().y).abs() < 2.0 {
+                egui::Rect::from_min_max(here.min, egui::pos2(next.left().max(here.right()), here.bottom()))
+            } else { here };
+            if row.is_some_and(|r| (r.center().y-cell.center().y).abs() >= 2.0) {
+                interact(row.take().unwrap(), row_number);
+                row_number += 1;
+            }
+            row = Some(row.map_or(cell, |r| r.union(cell)));
+        }
+        if let Some(rect) = row { interact(rect, row_number); }
+    }
+}
+
 fn cursor_rect(galley: &egui::Galley, index: usize, origin: egui::Pos2) -> egui::Rect {
     let mut cursor = egui::text::CCursor::new(index);
     cursor.prefer_next_row = true;
@@ -460,6 +512,12 @@ mod tests {
         }
         let heading = display_font(38.0);
         assert_eq!(inline_code_font(&heading).family, FontFamily::Name("code-label-medium".into()));
+    }
+    #[test]
+    fn links_exclude_images_and_keep_unicode_offsets() {
+        let links = link_targets("á [sitio](https://example.org) ![foto](images/a.png)");
+        assert_eq!(links.len(), 1);
+        assert_eq!((links[0].0, links[0].1, links[0].2), (3, 8, "https://example.org"));
     }
     #[test]
     fn unfinished_and_long_fences() {

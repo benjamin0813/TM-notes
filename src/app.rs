@@ -49,6 +49,8 @@ pub struct NotesApp {
     search_query: String,
     dirty: bool,
     confirm_open: bool,
+    confirm_close: bool,
+    allow_close: bool,
     status: String,
     error: Option<String>,
     dark_mode: bool,
@@ -80,7 +82,7 @@ impl NotesApp {
         }
         let mut app = Self {
             workspace, selected_note: Some(id), selected_folder: None, current_path: None,
-            search_query: String::new(), dirty: false, confirm_open: false,
+            search_query: String::new(), dirty: false, confirm_open: false, confirm_close: false, allow_close: false,
             status: "Listo para escribir".to_owned(), error: None,
             dark_mode, settings_open: false, delete_item: None, pending_path: None,
             caret: None, cursor_char: usize::MAX, caret_changed: 0.0,
@@ -96,6 +98,9 @@ impl NotesApp {
             .workspace
             .add_note("Nueva nota", self.selected_folder.clone());
         self.selected_note = Some(id);
+        self.search_query.clear();
+        self.caret = None;
+        self.cursor_char = usize::MAX;
         self.dirty = true;
         self.status = "Nota creada.".to_owned();
     }
@@ -106,6 +111,8 @@ impl NotesApp {
             .workspace
             .add_folder("Carpeta nueva", self.selected_folder.clone());
         self.selected_folder = Some(id);
+        self.selected_note = None;
+        self.search_query.clear();
         self.dirty = true;
         self.status = "Carpeta creada. Puedes cambiar su nombre en el panel lateral.".to_owned();
     }
@@ -121,6 +128,7 @@ impl NotesApp {
     }
 
     fn request_open(&mut self) {
+        self.pending_path = None;
         if self.dirty {
             self.confirm_open = true;
         } else {
@@ -146,6 +154,9 @@ impl NotesApp {
                 self.current_path = Some(path.clone());
                 self.linked = None;
                 self.image_cache.clear();
+                self.caret = None;
+                self.cursor_char = usize::MAX;
+                self.search_query.clear();
                 self.dirty = false;
                 self.error = None;
                 self.status = format!("Abierto: {}", file_name(&path));
@@ -199,11 +210,11 @@ impl NotesApp {
                 self.error = Some("Selecciona una nota antes de guardar como texto.".into()); return;
             };
             if !note.attachments.is_empty() {
-                self.error = Some("Para conservar las imágenes, exporta como .mdiz o guarda el cuaderno.".into()); return;
+                self.save_as(); return;
             }
-            match std::fs::write(&path, &note.body) {
+            match write_text(&path, &note.body) {
                 Ok(()) => self.saved(path),
-                Err(error) => self.error = Some(format!("No se pudo guardar el archivo: {error}")),
+                Err(error) => self.error = Some(error),
             }
         }
     }
@@ -222,13 +233,22 @@ impl NotesApp {
             }
             return;
         }
+        if !can_save_single(&self.workspace) {
+            self.error = Some("Para guardar todas las notas y carpetas, elige un cuaderno .mdfz. Para un documento individual, usa Exportar .mdiz.".into());
+            return;
+        }
         let Some(note) = self.selected_note.as_deref().and_then(|id| self.workspace.note(id)) else {
-            self.error = Some("Selecciona un documento para exportar.".into()); return;
+            self.error = Some("Selecciona un documento para guardar.".into()); return;
         };
-        let result = if is_mdiz(&path) { crate::document::save(&path, note) }
-            else if !note.attachments.is_empty() { Err("Usa .mdiz para conservar las imágenes.".into()) }
-            else { std::fs::write(&path, &note.body).map_err(|e| e.to_string()) };
-        match result { Ok(()) => self.exported(path), Err(error) => self.error = Some(error) }
+        let extension = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+        let result = match extension.as_str() {
+            "mdiz" => crate::document::save(&path, note),
+            "md" | "markdown" | "txt" if note.attachments.is_empty() =>
+                write_text(&path, &note.body),
+            "md" | "markdown" | "txt" => Err("Usa .mdiz para conservar las imágenes.".into()),
+            _ => Err("Elige un archivo .mdfz, .mdiz, .md o .txt.".into()),
+        };
+        match result { Ok(()) => self.saved(path), Err(error) => self.error = Some(error) }
     }
 
     fn saved(&mut self, path: PathBuf) {
@@ -342,6 +362,9 @@ impl NotesApp {
                 Ok(n) => {
                     self.detach_plain_file();
                     self.selected_note = next.notes.get(old_len).map(|n| n.id.clone());
+                    self.caret = None;
+                    self.cursor_char = usize::MAX;
+                    self.search_query.clear();
                     self.selected_folder = target.folder;
                     self.workspace = next;
                     self.dirty = true;
@@ -388,7 +411,7 @@ impl NotesApp {
                 if ui.ctx().screen_rect().width() <= 760.0 {
                     if toolbar_button(ui, Icon::Note, "Biblioteca", false) { action = Some(5); }
                 }
-                if ui.ctx().screen_rect().width() > 760.0 {
+                if ui.ctx().screen_rect().width() > 950.0 {
                 ui.add_space(6.0);
                 let (dot, _) = ui.allocate_exact_size(Vec2::splat(6.0), Sense::hover());
                 let pulse = if self.dirty { 0.55 + 0.45 * (ui.input(|i| i.time) as f32 * 4.8).sin() } else { 1.0 };
@@ -496,7 +519,7 @@ impl NotesApp {
             }
             ui.add_space(4.0);
             ui.add(egui::Label::new(RichText::new(if self.dirty { "Sin guardar" } else { "Todo guardado" })
-                .font(crate::markdown::ui_medium(11.5)).color(if self.dirty { accent() } else { muted() })));
+                .font(crate::markdown::ui_medium(11.5)).color(if self.dirty { accent() } else { muted() }))).on_hover_text(&self.status);
         });
         self.hover_target = target;
         match action {
@@ -601,6 +624,7 @@ impl NotesApp {
                             } else { usize::MAX };
                             crate::markdown::code_controls(ui, &output.galley, output.galley_pos,
                                 output.text_clip_rect, output.response.rect.width(), output.response.id, code_cursor);
+                            crate::markdown::link_controls(ui, &output.galley, output.galley_pos, output.text_clip_rect, output.response.id);
                             if !output.response.changed() {
                                 if let Some(index) = crate::markdown::document_controls(ui, &output.galley, output.galley_pos,
                                     output.text_clip_rect, output.response.id, code_cursor) {
@@ -643,13 +667,14 @@ impl NotesApp {
                             } else { self.caret = None; }
                             for image in &note.attachments {
                                 if !note.body.contains(&format!("]({})", image.path)) { continue; }
-                                let texture = self.image_cache.entry(image.path.clone()).or_insert_with(|| {
+                                let cache_key = format!("{}:{}", note.id, image.path);
+                                let texture = self.image_cache.entry(cache_key.clone()).or_insert_with(|| {
                                     crate::document::preview(image).map(|data| ui.ctx().load_texture(
-                                        &image.path, data, egui::TextureOptions::LINEAR))
+                                        cache_key, data, egui::TextureOptions::LINEAR))
                                 });
                                 if let Some(texture) = texture.as_ref() {
                                     let size = texture.size_vec2();
-                                    let scale = (480.0 / size.x).min(320.0 / size.y).min(1.0);
+                                    let scale = (480.0_f32.min(ui.available_width().max(1.0)) / size.x).min(320.0 / size.y).min(1.0);
                                     ui.add_space(8.0);
                                     ui.image((texture.id(), size * scale));
                                 } else {
@@ -682,6 +707,30 @@ impl NotesApp {
     }
 
     fn show_dialogs(&mut self, ctx: &egui::Context) {
+        if self.confirm_close {
+            let mut visible = true;
+            let mut choice = None;
+            egui::Window::new("Cerrar T&M Notes").open(&mut visible).collapsible(false).resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                ui.label("Hay cambios sin guardar.");
+                ui.horizontal(|ui| {
+                    if action_button(ui, Icon::Save, "Guardar y cerrar", true) { choice = Some(true); }
+                    if action_button(ui, Icon::Close, "Descartar", false) { choice = Some(false); }
+                });
+            });
+            match choice {
+                Some(save) => {
+                    if save { self.save(); }
+                    if !save || !self.dirty {
+                        self.confirm_close = false;
+                        self.allow_close = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+                None if !visible => self.confirm_close = false,
+                None => {}
+            }
+        }
         if self.confirm_open {
             let mut choice = None;
             let mut visible = true;
@@ -764,8 +813,21 @@ impl NotesApp {
 }
 impl eframe::App for NotesApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if ctx.input(|i| i.viewport().close_requested()) && self.dirty && !self.allow_close {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.confirm_close = true;
+        }
         if let Some(path) = crate::open_events::take() { self.request_path(path); }
-        if !self.settings_open && !self.confirm_open && self.delete_item.is_none()
+        if !self.settings_open && !self.confirm_open && !self.confirm_close && self.delete_item.is_none() && self.error.is_none() {
+            let shortcut = ctx.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::COMMAND, egui::Key::S) { Some(0) }
+                else if i.consume_key(egui::Modifiers::COMMAND, egui::Key::O) { Some(1) }
+                else if i.consume_key(egui::Modifiers::COMMAND, egui::Key::N) { Some(2) }
+                else { None }
+            });
+            match shortcut { Some(0) => self.save(), Some(1) => self.request_open(), Some(2) => self.new_note(), _ => {} }
+        }
+        if !self.settings_open && !self.confirm_open && !self.confirm_close && self.delete_item.is_none()
             && self.error.is_none() && !ctx.wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
             self.delete_selected();
@@ -818,11 +880,41 @@ fn drop_zone(ui: &egui::Ui, response: &egui::Response, target: &mut Option<DropT
 fn render_tree(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, query: &str,
     selected_note: Option<&str>, linked: bool, depth: usize, action: &mut Option<TreeAction>,
     target: &mut Option<DropTarget>, dragging: bool) {
-    for folder in workspace.folders.iter().filter(|f| f.parent_id.as_deref() == parent) {
+    let query = query.trim().to_lowercase();
+    let visible = matching_folders(workspace, &query);
+    render_tree_inner(ui, workspace, parent, &query, selected_note, linked, depth, action, target, dragging, &visible);
+}
+
+fn matching_folders(workspace: &Workspace, query: &str) -> HashSet<String> {
+    let mut visible = HashSet::new();
+    if query.is_empty() { return visible; }
+    let mut starts: Vec<&str> = workspace.folders.iter()
+        .filter(|f| f.name.to_lowercase().contains(query)).map(|f| f.id.as_str()).collect();
+    starts.extend(workspace.notes.iter()
+        .filter(|n| n.title.to_lowercase().contains(query) || n.body.to_lowercase().contains(query))
+        .filter_map(|n| n.folder_id.as_deref()));
+    let parents: std::collections::HashMap<&str, Option<&str>> = workspace.folders.iter()
+        .map(|f| (f.id.as_str(), f.parent_id.as_deref())).collect();
+    for start in starts {
+        let mut current = Some(start);
+        while let Some(id) = current {
+            if !visible.insert(id.to_owned()) { break; }
+            current = parents.get(id).copied().flatten();
+        }
+    }
+    visible
+}
+
+fn render_tree_inner(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, query: &str,
+    selected_note: Option<&str>, linked: bool, depth: usize, action: &mut Option<TreeAction>,
+    target: &mut Option<DropTarget>, dragging: bool, visible: &HashSet<String>) {
+    for folder in workspace.folders.iter().filter(|f| f.parent_id.as_deref() == parent)
+        .filter(|f| query.is_empty() || visible.contains(&f.id)) {
         let id = folder.id.clone();
         let header = egui::CollapsingHeader::new(RichText::new(&folder.name).size(14.0).color(ink()))
             .id_salt(format!("folder-{linked}-{id}")).default_open(true).show(ui, |ui| {
-                render_tree(ui, workspace, Some(&id), query, selected_note, linked, depth + 1, action, target, dragging);
+                let child_query = if !query.is_empty() && folder.name.to_lowercase().contains(query) { "" } else { query };
+                render_tree_inner(ui, workspace, Some(&id), child_query, selected_note, linked, depth + 1, action, target, dragging, visible);
             });
         link_cursor(ui, &header.header_response);
         drop_zone(ui, &header.header_response, target, DropTarget { folder: Some(id.clone()), linked }, dragging);
@@ -1308,6 +1400,15 @@ fn open_workspace(path: &Path, creator: &str) -> Result<(Workspace, Option<Strin
     Ok((workspace, Some(id)))
 }
 
+fn can_save_single(workspace: &Workspace) -> bool {
+    workspace.notes.len() == 1 && workspace.folders.is_empty()
+}
+
+fn write_text(path: &Path, body: &str) -> Result<(), String> {
+    crate::document::write_atomic(path, |temp|
+        std::fs::write(temp, body).map_err(|e| format!("No se pudo guardar el archivo: {e}")))
+}
+
 fn same_path(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
@@ -1351,6 +1452,28 @@ fn descendant_ids(workspace: &Workspace, root: String) -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_document_save_preserves_notebooks() {
+        let mut workspace = Workspace::new("Prueba");
+        assert!(!can_save_single(&workspace));
+        workspace.add_note("Una", None);
+        assert!(can_save_single(&workspace));
+        workspace.add_folder("Carpeta", None);
+        assert!(!can_save_single(&workspace));
+    }
+
+    #[test]
+    fn search_keeps_matching_folder_ancestors() {
+        let mut workspace = Workspace::new("Prueba");
+        let root = workspace.add_folder("Raíz", None);
+        let child = workspace.add_folder("Hija", Some(root.clone()));
+        let other = workspace.add_folder("Otra", None);
+        workspace.add_note("Aguja", Some(child.clone()));
+        let visible = matching_folders(&workspace, "aguja");
+        assert!(visible.contains(&root) && visible.contains(&child));
+        assert!(!visible.contains(&other));
+    }
 
     #[test]
     fn nested_folder_ids_exclude_siblings() {
