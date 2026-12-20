@@ -6,5 +6,5 @@ Exec=tm-notes %f
 Icon=tm-notes
 Terminal=false
 Categories=Office;Utility;
-MimeType=application/x-tm-notes;
+MimeType=application/x-tm-notes;application/x-tm-notes-markdown;
 StartupWMClass=tm-notes

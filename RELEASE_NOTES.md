@@ -1,27 +1,17 @@
-## T&M Notes v0.2.0 alpha
+## T&M Notes v0.2.0 beta
 
-Esta versión alfa incorpora las funciones del editor de notas y los ajustes visuales de la versión anterior.
+### Cuadernos y documentos
 
-### Etiquetas de código en línea
+- Arrastra notas a carpetas del cuaderno actual o de un cuaderno vinculado.
+- Vincula un cuaderno existente o crea un nuevo destino desde la biblioteca.
+- Arrastra archivos .md, .markdown o .mdiz desde el explorador a la biblioteca o a una carpeta.
+- Adjunta imágenes PNG y JPEG y exporta un documento Markdown comprimido como .mdiz.
+- Las imágenes incorporadas se conservan al guardar un cuaderno .mdfz.
 
-- Las etiquetas se dibujan de nuevo con la misma tipografía, tamaño y métricas verticales del texto circundante.
-- El fondo redondeado se calcula a partir de los glifos de la etiqueta.
-- Se conserva el formato inmediato de Markdown en el editor.
+### Formatos
 
-### Editor
+Los archivos .mdiz son contenedores ZIP con document.md, manifest.json e imágenes. Los cuadernos nuevos usan la versión 2 del formato MDFZ y pueden abrir cuadernos de la versión 1.
 
-- Bloques de código con lenguaje, botón Copiar y cierre en una línea independiente.
-- Diseño de cuaderno, modo oscuro y transiciones.
-- Icono de cuaderno en tonos sepia y controles actualizados.
+### Instaladores
 
-## Instaladores
-
-- Windows x64 (.msi)
-- macOS (.dmg)
-- Linux Debian/Ubuntu (.deb)
-
-El MSI utiliza internamente la versión 0.16.0 para actualizar instalaciones anteriores de 0.15.2. La aplicación sigue identificándose como v0.2.0 alpha. Los paquetes de Windows y macOS no están firmados digitalmente.
-
-### Instalador de Windows
-
-Se corrigió la numeración interna del MSI para que Windows reconozca la actualización desde 0.15.2. La compilación comprueba la instalación y actualización con el MSI anterior.
+Windows (.msi), macOS (.dmg) y Linux Debian/Ubuntu (.deb). El MSI usa la versión interna 0.16.1 y se comprueba la actualización desde las versiones anteriores.

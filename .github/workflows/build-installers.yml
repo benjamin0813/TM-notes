@@ -2,7 +2,7 @@ name: Build installers
 
 on:
   push:
-    branches: [main, 'codex/v0.15.2-beta', 'codex/v0.15.2-ui']
+    branches: [main, 'codex/v0.15.2-beta', 'codex/v0.15.2-ui', 'codex/v0.2.0-beta']
     paths: [RELEASE_NOTES.md]
   workflow_dispatch:
 
@@ -52,7 +52,7 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           & "$env:RUNNER_TEMP\wix\wix.exe" build packaging/windows/installer.wxs -arch x64 -d "AppExe=$exe" -d "Version=$installerVersion" -d "IconPath=$icon" -o "dist/TM-Notes-$version-Windows-x64.msi"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify Windows upgrade from 0.15.2
+      - name: Verify Windows upgrades from beta and alpha
         if: matrix.platform == 'windows'
         shell: pwsh
         env:
@@ -64,6 +64,11 @@ jobs:
           gh release download v0.15.2-beta --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --dir $previousDir
           if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el MSI anterior' }
           $previous = (Get-ChildItem -LiteralPath $previousDir -Filter '*.msi' | Select-Object -First 1).FullName
+          $alphaDir = Join-Path $env:RUNNER_TEMP 'alpha-msi'
+          New-Item -ItemType Directory -Force $alphaDir | Out-Null
+          gh release download v0.2.0-alpha --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --dir $alphaDir
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el MSI alfa' }
+          $alpha = (Get-ChildItem -LiteralPath $alphaDir -Filter '*.msi' | Select-Object -First 1).FullName
           $current = (Get-ChildItem -LiteralPath dist -Filter '*.msi' | Select-Object -First 1).FullName
           $expected = (Get-Content -Raw -LiteralPath 'packaging/windows/installer-version.txt').Trim()
           function Invoke-MsiOperation($operation, $path) {
@@ -72,6 +77,7 @@ jobs:
           }
           try {
             Invoke-MsiOperation '/i' $previous
+            Invoke-MsiOperation '/i' $alpha
             Invoke-MsiOperation '/i' $current
             $installed = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
               Where-Object { $_.DisplayName -eq 'T&M Notes' })
@@ -79,7 +85,7 @@ jobs:
               throw "La actualización no dejó instalada únicamente la versión MSI $expected"
             }
           } finally {
-            foreach ($path in @($current, $previous)) {
+            foreach ($path in @($current, $alpha, $previous)) {
               if ($path) { Start-Process msiexec.exe -ArgumentList "/x `"$path`" /qn /norestart" -Wait }
             }
           }
@@ -128,7 +134,7 @@ jobs:
 
 
   publish:
-    name: Publish alpha installers
+    name: Publish beta installers
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: build
     runs-on: ubuntu-latest
@@ -139,22 +145,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release
-      - name: Create alpha release
+      - name: Create beta release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
-          tag="v0.2.0-alpha"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" release/installer-windows/*.msi --clobber
-            gh release edit "$tag" --prerelease --notes-file RELEASE_NOTES.md
-            gh api "repos/$GH_REPO/git/refs/tags/$tag" --method PATCH \
-              -f "sha=$GITHUB_SHA" -F force=true
-          else
-            gh release create "$tag" release/installer-windows/*.msi \
-              release/installer-macos/*.dmg release/installer-linux/*.deb \
-              --target "$GITHUB_SHA" --prerelease \
-              --title "T&M Notes v0.2.0 alpha" --notes-file RELEASE_NOTES.md
-          fi
+          gh release create "v0.2.0-beta" release/installer-windows/*.msi \
+            release/installer-macos/*.dmg release/installer-linux/*.deb \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "T&M Notes v0.2.0 beta" --notes-file RELEASE_NOTES.md

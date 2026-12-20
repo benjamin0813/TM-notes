@@ -46,3 +46,11 @@ sudo apt install ./tm-notes_*.deb
 ```
 
 Los paquetes no están firmados con certificados comerciales; Windows y macOS pueden mostrar una advertencia al instalarlos o abrirlos.
+
+## Cuadernos vinculados y Markdown con imágenes
+
+En la biblioteca, usa **Vincular…** para mostrar otro cuaderno o **Nuevo destino…** para crear uno. Arrastra una nota a una carpeta o a la raíz de cualquiera de los dos cuadernos. Si el cuaderno actual aún no está guardado como .mdfz, la aplicación pedirá guardarlo antes del traslado.
+
+También puedes arrastrar archivos .md, .markdown o .mdiz desde el explorador a la biblioteca. Las imágenes locales PNG y JPEG referenciadas por un Markdown se incorporan al importarlo cuando están disponibles junto al archivo.
+
+Para crear un .mdiz, selecciona una nota, pulsa **Adjuntar imagen…** y después **Exportar .mdiz…**. El archivo ZIP contiene `document.md`, `manifest.json` y las imágenes en `images/`. Los cuadernos .mdfz guardados con esta versión usan el formato 2. La aplicación también abre cuadernos del formato 1.

@@ -5,4 +5,9 @@
     <glob pattern="*.mdfz" />
     <icon name="tm-notes" />
   </mime-type>
+  <mime-type type="application/x-tm-notes-markdown">
+    <comment>Markdown con imágenes T&amp;M Notes</comment>
+    <glob pattern="*.mdiz" />
+    <icon name="tm-notes" />
+  </mime-type>
 </mime-info>

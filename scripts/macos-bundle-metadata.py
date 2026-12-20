@@ -18,12 +18,23 @@ data["CFBundleDocumentTypes"] = [{
     "LSHandlerRank": "Owner",
     "LSItemContentTypes": ["io.github.benjamin0813.tmnotes.notebook"],
     "CFBundleTypeIconFile": "TM-Notes.icns",
+}, {
+    "CFBundleTypeName": "Markdown T&M Notes",
+    "CFBundleTypeRole": "Editor",
+    "LSHandlerRank": "Owner",
+    "LSItemContentTypes": ["io.github.benjamin0813.tmnotes.markdown"],
+    "CFBundleTypeIconFile": "TM-Notes.icns",
 }]
 data["UTExportedTypeDeclarations"] = [{
     "UTTypeIdentifier": "io.github.benjamin0813.tmnotes.notebook",
     "UTTypeDescription": "Cuaderno T&M Notes",
     "UTTypeConformsTo": ["public.data"],
     "UTTypeTagSpecification": {"public.filename-extension": ["mdfz"]},
+}, {
+    "UTTypeIdentifier": "io.github.benjamin0813.tmnotes.markdown",
+    "UTTypeDescription": "Markdown con imágenes T&M Notes",
+    "UTTypeConformsTo": ["public.data"],
+    "UTTypeTagSpecification": {"public.filename-extension": ["mdiz"]},
 }]
 with plist.open("wb") as f:
     plistlib.dump(data, f, sort_keys=False)

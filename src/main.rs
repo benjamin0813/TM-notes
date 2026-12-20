@@ -1,6 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod app;
 mod archive;
+mod document;
+mod library;
 mod model;
 mod brand;
 mod markdown;

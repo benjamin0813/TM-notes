@@ -1548,6 +1548,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3067,6 +3069,7 @@ name = "tm-notes"
 version = "0.2.0"
 dependencies = [
  "eframe",
+ "image",
  "rfd",
  "serde",
  "serde_json",

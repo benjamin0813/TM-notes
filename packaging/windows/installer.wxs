@@ -27,10 +27,17 @@
       <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Notebook\DefaultIcon" Type="string" Value="&quot;[#AppExe]&quot;,0" />
       <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Notebook\shell\open\command" Type="string" Value="&quot;[#AppExe]&quot; &quot;%1&quot;" />
     </Component>
+    <Component Id="MarkdownAssociation" Directory="INSTALLFOLDER" Guid="C4B86CF5-82DB-4C96-A453-621EAA6D6D2B">
+      <RegistryValue Root="HKLM" Key="Software\Classes\.mdiz" Type="string" Value="TmNotes.Markdown" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Markdown" Type="string" Value="Markdown T&amp;M Notes" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Markdown\DefaultIcon" Type="string" Value="&quot;[#AppExe]&quot;,0" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\TmNotes.Markdown\shell\open\command" Type="string" Value="&quot;[#AppExe]&quot; &quot;%1&quot;" />
+    </Component>
     <Feature Id="Main" Title="T&amp;M Notes" Level="1">
       <ComponentRef Id="Application" />
       <ComponentRef Id="MenuShortcut" />
       <ComponentRef Id="NotebookAssociation" />
+      <ComponentRef Id="MarkdownAssociation" />
     </Feature>
   </Package>
 </Wix>

@@ -29,7 +29,14 @@ fn apply_theme(ctx: &egui::Context, is_dark: bool) {
 }
 #[derive(Clone)]
 enum Item { Note(String), Folder(String) }
-enum TreeAction { Select(Item), Delete(Item), NewNote(String), NewFolder(String) }
+#[derive(Clone)]
+struct DragNote { id: String, linked: bool }
+#[derive(Clone)]
+struct DropTarget { folder: Option<String>, linked: bool }
+enum TreeAction {
+    Select(Item), Delete(Item), NewNote(String), NewFolder(String),
+    StartDrag(DragNote), LinkedFolder(Option<String>), Root,
+}
 pub struct NotesApp {
     workspace: Workspace,
     selected_note: Option<String>,
@@ -47,6 +54,12 @@ pub struct NotesApp {
     caret: Option<egui::Pos2>,
     cursor_char: usize,
     caret_changed: f64,
+    linked: Option<crate::library::LinkedNotebook>,
+    dragging: Option<DragNote>,
+    hover_target: Option<DropTarget>,
+    image_cache: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    linked_folder_parent: Option<Option<String>>,
+    linked_folder_name: String,
 }
 impl NotesApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -65,6 +78,8 @@ impl NotesApp {
             status: "Listo para escribir".to_owned(), error: None,
             dark_mode, settings_open: false, delete_item: None, pending_path: None,
             caret: None, cursor_char: 0, caret_changed: 0.0,
+            linked: None, dragging: None, hover_target: None, image_cache: Default::default(),
+            linked_folder_parent: None, linked_folder_name: String::new(),
         };
         if let Some(path) = std::env::args_os().nth(1).map(PathBuf::from) { app.request_path(path); }
         app
@@ -123,6 +138,8 @@ impl NotesApp {
                 self.selected_note = selected_note;
                 self.selected_folder = None;
                 self.current_path = Some(path.clone());
+                self.linked = None;
+                self.image_cache.clear();
                 self.dirty = false;
                 self.error = None;
                 self.status = format!("Abierto: {}", file_name(&path));
@@ -157,61 +174,55 @@ impl NotesApp {
         self.status = "Elemento eliminado del cuaderno".to_owned();
     }
     fn save(&mut self) {
-        if let Some(path) = self.current_path.clone() {
-            if is_mdfz(&path) {
-                match archive::save(&path, &self.workspace) {
-                    Ok(()) => self.saved(path),
-                    Err(error) => self.error = Some(error),
-                }
-            } else if let Some(note) = self
-                .selected_note
-                .as_deref()
-                .and_then(|id| self.workspace.note(id))
-            {
-                match std::fs::write(&path, &note.body) {
-                    Ok(()) => self.saved(path),
-                    Err(error) => {
-                        self.error = Some(format!("No se pudo guardar el archivo: {error}"))
-                    }
-                }
-            } else {
-                self.error = Some("Selecciona una nota antes de guardar como texto.".to_owned());
+        let Some(path) = self.current_path.clone() else { self.save_as(); return; };
+        if is_mdfz(&path) {
+            match archive::save(&path, &self.workspace) {
+                Ok(()) => self.saved(path),
+                Err(error) => self.error = Some(error),
+            }
+        } else if is_mdiz(&path) {
+            let Some(note) = self.selected_note.as_deref().and_then(|id| self.workspace.note(id)) else {
+                self.error = Some("Selecciona un documento para guardar.".into()); return;
+            };
+            match crate::document::save(&path, note) {
+                Ok(()) => self.saved(path),
+                Err(error) => self.error = Some(error),
             }
         } else {
-            self.save_as();
+            let Some(note) = self.selected_note.as_deref().and_then(|id| self.workspace.note(id)) else {
+                self.error = Some("Selecciona una nota antes de guardar como texto.".into()); return;
+            };
+            if !note.attachments.is_empty() {
+                self.error = Some("Para conservar las imágenes, exporta como .mdiz o guarda el cuaderno.".into()); return;
+            }
+            match std::fs::write(&path, &note.body) {
+                Ok(()) => self.saved(path),
+                Err(error) => self.error = Some(format!("No se pudo guardar el archivo: {error}")),
+            }
         }
     }
 
     fn save_as(&mut self) {
-        let dialog = rfd::FileDialog::new()
-            .set_title("Guardar notas")
+        let dialog = rfd::FileDialog::new().set_title("Guardar notas")
             .add_filter("Cuaderno T&M Notes", &["mdfz"])
-            .add_filter("Markdown", &["md"])
-            .add_filter("Texto", &["txt"])
+            .add_filter("Markdown con imágenes", &["mdiz"])
+            .add_filter("Markdown", &["md"]).add_filter("Texto", &["txt"])
             .set_file_name("Mis notas.mdfz");
-
-        if let Some(path) = dialog.save_file() {
-            let path = with_default_extension(path, "mdfz");
-            if is_mdfz(&path) {
-                match archive::save(&path, &self.workspace) {
-                    Ok(()) => self.saved(path),
-                    Err(error) => self.error = Some(error),
-                }
-            } else if let Some(note) = self
-                .selected_note
-                .as_deref()
-                .and_then(|id| self.workspace.note(id))
-            {
-                match std::fs::write(&path, &note.body) {
-                    Ok(()) => self.exported(path),
-                    Err(error) => {
-                        self.error = Some(format!("No se pudo guardar el archivo: {error}"))
-                    }
-                }
-            } else {
-                self.error = Some("Selecciona una nota para exportarla como texto.".to_owned());
+        let Some(path) = dialog.save_file() else { return; };
+        let path = with_default_extension(path, "mdfz");
+        if is_mdfz(&path) {
+            match archive::save(&path, &self.workspace) {
+                Ok(()) => self.saved(path), Err(error) => self.error = Some(error),
             }
+            return;
         }
+        let Some(note) = self.selected_note.as_deref().and_then(|id| self.workspace.note(id)) else {
+            self.error = Some("Selecciona un documento para exportar.".into()); return;
+        };
+        let result = if is_mdiz(&path) { crate::document::save(&path, note) }
+            else if !note.attachments.is_empty() { Err("Usa .mdiz para conservar las imágenes.".into()) }
+            else { std::fs::write(&path, &note.body).map_err(|e| e.to_string()) };
+        match result { Ok(()) => self.exported(path), Err(error) => self.error = Some(error) }
     }
 
     fn saved(&mut self, path: PathBuf) {
@@ -223,7 +234,130 @@ impl NotesApp {
 
     fn exported(&mut self, path: PathBuf) {
         self.error = None;
-        self.status = format!("Nota exportada: {} (solo contenido).", file_name(&path));
+        self.status = format!("Documento exportado: {}", file_name(&path));
+    }
+
+    fn link_notebook(&mut self, create: bool) {
+        let path = if create {
+            rfd::FileDialog::new().set_title("Crear cuaderno de destino")
+                .add_filter("Cuaderno T&M Notes", &["mdfz"]).set_file_name("Nuevo cuaderno.mdfz").save_file()
+                .map(|p| with_default_extension(p, "mdfz"))
+        } else {
+            rfd::FileDialog::new().set_title("Vincular cuaderno")
+                .add_filter("Cuaderno T&M Notes", &["mdfz"]).pick_file()
+        };
+        let Some(path) = path else { return; };
+        if !is_mdfz(&path) { self.error = Some("Elige un cuaderno .mdfz.".into()); return; }
+        if self.current_path.as_ref().is_some_and(|p| same_path(p, &path)) {
+            self.error = Some("Este cuaderno ya está abierto.".into()); return;
+        }
+        let result = if create {
+            if path.exists() { self.error = Some("Elige un nombre nuevo para el cuaderno.".into()); return; }
+            let workspace = Workspace::new(self.workspace.creator.clone());
+            archive::save(&path, &workspace).map(|_| workspace)
+        } else { archive::load(&path) };
+        match result {
+            Ok(workspace) => {
+                self.status = format!("Cuaderno vinculado: {}", file_name(&path));
+                self.linked = Some(crate::library::LinkedNotebook { path, workspace });
+            }
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn ensure_notebook(&mut self) -> bool {
+        if self.current_path.as_deref().is_some_and(is_mdfz) { return true; }
+        let Some(path) = rfd::FileDialog::new().set_title("Guardar el cuaderno actual antes de mover")
+            .add_filter("Cuaderno T&M Notes", &["mdfz"]).set_file_name("Mis notas.mdfz").save_file() else { return false; };
+        let path = with_default_extension(path, "mdfz");
+        if !is_mdfz(&path) { self.error = Some("Elige un archivo .mdfz.".into()); return false; }
+        if self.linked.as_ref().is_some_and(|linked| same_path(&linked.path, &path)) {
+            self.error = Some("El destino ya está vinculado. Elige otro archivo.".into()); return false;
+        }
+        match archive::save(&path, &self.workspace) {
+            Ok(()) => { self.saved(path); true }
+            Err(error) => { self.error = Some(error); false }
+        }
+    }
+
+    fn move_drop(&mut self, note: DragNote, target: DropTarget) {
+        if note.linked == target.linked {
+            if note.linked {
+                if let Some(linked) = self.linked.as_mut() {
+                    let mut next = match archive::load(&linked.path) { Ok(w) => w, Err(e) => { self.error = Some(e); return; } };
+                    match next.place_note(&note.id, target.folder).and_then(|_| archive::save(&linked.path, &next)) {
+                        Ok(()) => { linked.workspace = next; self.status = "Documento movido.".into(); }
+                        Err(e) => self.error = Some(e),
+                    }
+                }
+            } else {
+                match self.workspace.place_note(&note.id, target.folder) {
+                    Ok(()) => { self.dirty = true; self.status = "Documento movido. Guarda el cuaderno.".into(); }
+                    Err(e) => self.error = Some(e),
+                }
+            }
+            return;
+        }
+        if !self.ensure_notebook() { return; }
+        let Some(path) = self.current_path.clone() else { return; };
+        let Some(linked) = self.linked.as_mut() else { return; };
+        if same_path(&path, &linked.path) { self.error = Some("Los cuadernos deben ser distintos.".into()); return; }
+        match crate::library::transfer(&path, &mut self.workspace, linked, &note.id, note.linked, target.folder) {
+            Ok(()) => {
+                if note.linked {
+                    self.selected_note = Some(note.id.clone());
+                    self.selected_folder = self.workspace.note(&note.id).and_then(|n| n.folder_id.clone());
+                } else if self.selected_note.as_deref() == Some(&note.id) { self.selected_note = None; }
+                self.dirty = false;
+                self.status = "Documento trasladado entre cuadernos.".into();
+            }
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn import_drop(&mut self, paths: Vec<PathBuf>, target: Option<DropTarget>) {
+        let target = target.unwrap_or(DropTarget { folder: self.selected_folder.clone(), linked: false });
+        if target.linked {
+            let Some(linked) = self.linked.as_mut() else { return; };
+            let result = archive::load(&linked.path).and_then(|mut next| {
+                let count = crate::library::import_files(&mut next, &paths, target.folder)?;
+                archive::save(&linked.path, &next)?;
+                linked.workspace = next;
+                Ok(count)
+            });
+            match result {
+                Ok(n) => self.status = format!("Documentos añadidos al cuaderno vinculado: {n}."),
+                Err(error) => self.error = Some(error),
+            }
+        } else {
+            let mut next = self.workspace.clone();
+            let old_len = next.notes.len();
+            match crate::library::import_files(&mut next, &paths, target.folder.clone()) {
+                Ok(n) => {
+                    self.detach_plain_file();
+                    self.selected_note = next.notes.get(old_len).map(|n| n.id.clone());
+                    self.selected_folder = target.folder;
+                    self.workspace = next;
+                    self.dirty = true;
+                    self.status = format!("Documentos añadidos: {n}. Guarda el cuaderno.");
+                }
+                Err(error) => self.error = Some(error),
+            }
+        }
+    }
+
+    fn add_linked_folder(&mut self, parent: Option<String>, name: String) {
+        let Some(linked) = self.linked.as_mut() else { return; };
+        let result = archive::load(&linked.path).and_then(|mut next| {
+            if parent.as_ref().is_some_and(|id| !next.folders.iter().any(|f| &f.id == id)) {
+                return Err("La carpeta superior ya no existe.".into());
+            }
+            next.add_folder(name, parent);
+            archive::save(&linked.path, &next)?;
+            linked.workspace = next;
+            Ok(())
+        });
+        match result { Ok(()) => self.status = "Carpeta creada en el cuaderno vinculado.".into(), Err(e) => self.error = Some(e) }
     }
 
     fn select_note(&mut self, id: String) {
@@ -263,8 +397,11 @@ impl NotesApp {
     }
     fn show_sidebar(&mut self, ctx: &egui::Context) {
         let mut action = None;
+        let mut target = None;
+        let mut link_action = None;
+        let dragging = self.dragging.is_some();
         egui::SidePanel::left("sidebar").exact_width(272.0).resizable(false).frame(
-            egui::Frame::new().fill(sidebar()).stroke(Stroke::new(1.0, border())).inner_margin(egui::Margin::symmetric(18, 18))
+            egui::Frame::default().fill(sidebar()).stroke(Stroke::new(1.0, border())).inner_margin(egui::Margin::symmetric(18, 18))
         ).show(ctx, |ui| {
             ui.label(RichText::new("BIBLIOTECA").size(11.0).strong().color(muted()));
             ui.add_space(8.0);
@@ -272,14 +409,35 @@ impl NotesApp {
                 icon(ui, Icon::Search, muted());
                 ui.add(egui::TextEdit::singleline(&mut self.search_query).hint_text("Buscar notas"));
             });
-            ui.add_space(14.0);
+            ui.add_space(10.0);
             egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.label(RichText::new("CUADERNO ACTUAL").size(11.0).strong().color(muted()));
+                let root = ui.add_sized([ui.available_width(), 26.0],
+                    egui::Label::new(RichText::new("Raíz del cuaderno").color(accent())).sense(Sense::click()));
+                drop_zone(ui, &root, &mut target, DropTarget { folder: None, linked: false }, dragging);
+                if root.clicked() { action = Some(TreeAction::Root); }
                 render_tree(ui, &self.workspace, None, &self.search_query,
-                    self.selected_note.as_deref(), self.selected_folder.as_deref(),
-                    0, &mut action);
-                if self.workspace.notes.is_empty() && self.workspace.folders.is_empty() {
-                    ui.label(RichText::new("Tu biblioteca está vacía.").color(muted()));
+                    self.selected_note.as_deref(), false, 0, &mut action, &mut target, dragging);
+                ui.add_space(12.0);
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    if ui.small_button("Vincular…").clicked() { link_action = Some(false); }
+                    if ui.small_button("Nuevo destino…").clicked() { link_action = Some(true); }
+                });
+                if let Some(linked) = self.linked.as_ref() {
+                    ui.push_id("linked-notebook", |ui| {
+                        ui.label(RichText::new(file_name(&linked.path)).strong().color(accent()));
+                        ui.horizontal(|ui| {
+                            if ui.small_button("+ Carpeta").clicked() { action = Some(TreeAction::LinkedFolder(None)); }
+                        });
+                        let root = ui.add_sized([ui.available_width(), 26.0],
+                            egui::Label::new(RichText::new("Raíz del destino").color(accent())).sense(Sense::hover()));
+                        drop_zone(ui, &root, &mut target, DropTarget { folder: None, linked: true }, dragging);
+                        render_tree(ui, &linked.workspace, None, "", None, true, 0, &mut action, &mut target, dragging);
+                    });
                 }
+                ui.add_space(6.0);
+                ui.label(RichText::new("Arrastra documentos a una carpeta o cuaderno.").size(11.0).color(muted()));
             });
             if self.selected_note.is_none() {
                 if let Some(id) = self.selected_folder.as_deref() {
@@ -293,14 +451,22 @@ impl NotesApp {
                 ui.label(RichText::new(if self.dirty { "Cambios sin guardar" } else { "Todo guardado" }).size(12.0).color(muted()));
             });
         });
+        self.hover_target = target;
         match action {
             Some(TreeAction::Select(Item::Note(id))) => self.select_note(id),
             Some(TreeAction::Select(Item::Folder(id))) => { self.selected_folder = Some(id); self.selected_note = None; }
+            Some(TreeAction::Root) => { self.selected_folder = None; self.selected_note = None; }
             Some(TreeAction::Delete(item)) => self.delete_item = Some(item),
             Some(TreeAction::NewNote(id)) => { self.selected_folder = Some(id); self.new_note(); }
             Some(TreeAction::NewFolder(id)) => { self.selected_folder = Some(id); self.new_folder(); }
+            Some(TreeAction::StartDrag(note)) => { self.dragging = Some(note); }
+            Some(TreeAction::LinkedFolder(parent)) => {
+                self.linked_folder_parent = Some(parent);
+                self.linked_folder_name = "Carpeta nueva".into();
+            }
             None => {}
         }
+        if let Some(create) = link_action { self.link_notebook(create); }
     }
     fn show_editor(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(canvas())
@@ -312,11 +478,11 @@ impl NotesApp {
                 ui.set_min_height((sheet_height - 48.0).max(90.0));
                 ui.set_min_width((ui.available_width()).max(1.0));
                 if let Some(id) = selected.as_deref() {
-                    let editable_title = self.current_path.as_deref().is_none_or(is_mdfz);
+                    let editable_title = self.current_path.as_deref().is_none_or(|p| is_mdfz(p) || is_mdiz(p));
                     let mut changed = false;
                     if let Some(note) = self.workspace.note_mut(id) {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(if self.current_path.as_deref().is_some_and(is_mdfz) { "CUADERNO MDFZ" } else { "DOCUMENTO" })
+                            ui.label(RichText::new(if self.current_path.as_deref().is_some_and(is_mdfz) { "CUADERNO MDFZ" } else if self.current_path.as_deref().is_some_and(is_mdiz) { "MARKDOWN MDIZ" } else { "DOCUMENTO" })
                                 .font(crate::markdown::ui_font(12.0)).color(accent()));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let words = note.body.split_whitespace().count();
@@ -332,6 +498,27 @@ impl NotesApp {
                         } else {
                             ui.label(RichText::new(&note.title).font(crate::markdown::display_font(38.0)).color(ink()));
                         }
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.small_button("Adjuntar imagen…").clicked() {
+                                if let Some(path) = rfd::FileDialog::new().add_filter("Imágenes PNG y JPEG", &["png", "jpg", "jpeg"]).pick_file() {
+                                    match crate::document::attach_image(note, &path) {
+                                        Ok(()) => changed = true,
+                                        Err(error) => self.error = Some(error),
+                                    }
+                                }
+                            }
+                            if ui.small_button("Exportar .mdiz…").clicked() {
+                                if let Some(path) = rfd::FileDialog::new().set_title("Exportar Markdown con imágenes")
+                                    .add_filter("Markdown con imágenes", &["mdiz"]).set_file_name("Documento.mdiz").save_file() {
+                                    let path = with_default_extension(path, "mdiz");
+                                    if !is_mdiz(&path) { self.error = Some("Elige un archivo .mdiz.".into()); }
+                                    else { match crate::document::save(&path, note) {
+                                        Ok(()) => self.status = format!("Exportado: {}", file_name(&path)),
+                                        Err(error) => self.error = Some(error),
+                                    }}
+                                }
+                            }
+                        });
                         ui.add_space(8.0);
                         let cursor_char = self.cursor_char;
                         let mut layouter = |ui: &egui::Ui, text: &str, width: f32| {
@@ -384,6 +571,21 @@ impl NotesApp {
                                     } else { self.caret = None; }
                                 }
                             } else { self.caret = None; }
+                            for image in &note.attachments {
+                                if !note.body.contains(&format!("]({})", image.path)) { continue; }
+                                let texture = self.image_cache.entry(image.path.clone()).or_insert_with(|| {
+                                    crate::document::preview(image).map(|data| ui.ctx().load_texture(
+                                        &image.path, data, egui::TextureOptions::LINEAR))
+                                });
+                                if let Some(texture) = texture.as_ref() {
+                                    let size = texture.size_vec2();
+                                    let scale = (480.0 / size.x).min(320.0 / size.y).min(1.0);
+                                    ui.add_space(8.0);
+                                    ui.image((texture.id(), size * scale));
+                                } else {
+                                    ui.label(RichText::new("Imagen no disponible").color(muted()));
+                                }
+                            }
                         });
                     }
                     if changed { self.dirty = true; }
@@ -440,6 +642,21 @@ impl NotesApp {
                 Some(false) => { self.confirm_open = false; self.finish_open(); }
                 None => {}
             }
+        }
+        if let Some(parent) = self.linked_folder_parent.clone() {
+            let mut visible = true;
+            let mut create = false;
+            egui::Window::new("Nueva carpeta en el cuaderno vinculado").open(&mut visible)
+                .collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO).show(ctx, |ui| {
+                    ui.label("Nombre");
+                    ui.text_edit_singleline(&mut self.linked_folder_name);
+                    if ui.button("Crear carpeta").clicked() && !self.linked_folder_name.trim().is_empty() { create = true; }
+                });
+            if create {
+                let name = self.linked_folder_name.trim().to_owned();
+                self.linked_folder_parent = None;
+                self.add_linked_folder(parent, name);
+            } else if !visible { self.linked_folder_parent = None; }
         }
         if let Some(item) = self.delete_item.clone() {
             let mut visible = true;
@@ -498,6 +715,13 @@ impl eframe::App for NotesApp {
         }
         self.show_toolbar(ctx);
         self.show_sidebar(ctx);
+        if ctx.input(|i| i.pointer.any_released()) {
+            if let Some(note) = self.dragging.take() {
+                if let Some(target) = self.hover_target.clone() { self.move_drop(note, target); }
+            }
+        }
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+        if !dropped.is_empty() { self.import_drop(dropped, self.hover_target.clone()); }
         self.show_editor(ctx);
         self.show_dialogs(ctx);
         #[cfg(target_os = "macos")]
@@ -525,21 +749,36 @@ fn write_dark_mode(dark_mode: bool) {
 }
 #[derive(Clone, Copy)]
 enum Icon { Plus, Folder, Open, Save, Search, Note, Close, Settings, Trash }
+fn drop_zone(ui: &egui::Ui, response: &egui::Response, target: &mut Option<DropTarget>, zone: DropTarget, dragging: bool) {
+    if response.contains_pointer() {
+        if dragging {
+            ui.painter().rect_stroke(response.rect, 6, Stroke::new(1.5, accent()), egui::StrokeKind::Inside);
+        }
+        *target = Some(zone);
+    }
+}
+
 fn render_tree(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, query: &str,
-    selected_note: Option<&str>, selected_folder: Option<&str>, depth: usize, action: &mut Option<TreeAction>) {
+    selected_note: Option<&str>, linked: bool, depth: usize, action: &mut Option<TreeAction>,
+    target: &mut Option<DropTarget>, dragging: bool) {
     for folder in workspace.folders.iter().filter(|f| f.parent_id.as_deref() == parent) {
         let id = folder.id.clone();
         let header = egui::CollapsingHeader::new(RichText::new(&folder.name).size(14.0).color(ink()))
-            .id_salt(format!("folder-{}", id)).default_open(true).show(ui, |ui| {
-                render_tree(ui, workspace, Some(&id), query, selected_note, selected_folder, depth + 1, action);
+            .id_salt(format!("folder-{linked}-{id}")).default_open(true).show(ui, |ui| {
+                render_tree(ui, workspace, Some(&id), query, selected_note, linked, depth + 1, action, target, dragging);
             });
-        if header.header_response.clicked() { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
+        drop_zone(ui, &header.header_response, target, DropTarget { folder: Some(id.clone()), linked }, dragging);
+        if !linked && header.header_response.clicked() { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
         header.header_response.context_menu(|ui| {
-            if menu_entry(ui, Icon::Plus, "Nueva nota") { *action = Some(TreeAction::NewNote(id.clone())); }
-            if menu_entry(ui, Icon::Folder, "Nueva subcarpeta") { *action = Some(TreeAction::NewFolder(id.clone())); }
-            ui.separator();
-            if menu_entry(ui, Icon::Note, "Seleccionar / renombrar") { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
-            if menu_entry(ui, Icon::Trash, "Eliminar") { *action = Some(TreeAction::Delete(Item::Folder(id.clone()))); }
+            if linked {
+                if menu_entry(ui, Icon::Folder, "Nueva subcarpeta") { *action = Some(TreeAction::LinkedFolder(Some(id.clone()))); }
+            } else {
+                if menu_entry(ui, Icon::Plus, "Nueva nota") { *action = Some(TreeAction::NewNote(id.clone())); }
+                if menu_entry(ui, Icon::Folder, "Nueva subcarpeta") { *action = Some(TreeAction::NewFolder(id.clone())); }
+                ui.separator();
+                if menu_entry(ui, Icon::Note, "Seleccionar / renombrar") { *action = Some(TreeAction::Select(Item::Folder(id.clone()))); }
+                if menu_entry(ui, Icon::Trash, "Eliminar") { *action = Some(TreeAction::Delete(Item::Folder(id.clone()))); }
+            }
         });
     }
     let query = query.trim().to_lowercase();
@@ -548,20 +787,26 @@ fn render_tree(ui: &mut egui::Ui, workspace: &Workspace, parent: Option<&str>, q
         ui.horizontal(|ui| {
             ui.add_space((depth as f32 * 8.0).min(24.0));
             let selected = selected_note == Some(note.id.as_str());
-            let id = ui.make_persistent_id(("note", &note.id));
+            let id = ui.make_persistent_id(("note", linked, &note.id));
             let amount = ui.ctx().animate_bool(id.with("selected"), selected);
             let fill = blend(paper(), soft(), amount);
             let title = if note.title.trim().is_empty() { "Sin título" } else { &note.title };
             let response = ui.add(egui::Button::new(RichText::new(title).size(14.0).color(ink()))
-                .fill(fill).corner_radius(8));
-            if response.clicked() { *action = Some(TreeAction::Select(Item::Note(note.id.clone()))); }
-            response.context_menu(|ui| {
-                if menu_entry(ui, Icon::Note, "Abrir / renombrar") { *action = Some(TreeAction::Select(Item::Note(note.id.clone()))); }
-                if menu_entry(ui, Icon::Trash, "Eliminar") { *action = Some(TreeAction::Delete(Item::Note(note.id.clone()))); }
-            });
+                .fill(fill).corner_radius(8).sense(Sense::click_and_drag()));
+            if response.drag_started() {
+                *action = Some(TreeAction::StartDrag(DragNote { id: note.id.clone(), linked }));
+            } else if response.clicked() && !linked {
+                *action = Some(TreeAction::Select(Item::Note(note.id.clone())));
+            }
+            drop_zone(ui, &response, target, DropTarget { folder: note.folder_id.clone(), linked }, false);
+            if !linked {
+                response.context_menu(|ui| {
+                    if menu_entry(ui, Icon::Note, "Abrir / renombrar") { *action = Some(TreeAction::Select(Item::Note(note.id.clone()))); }
+                    if menu_entry(ui, Icon::Trash, "Eliminar") { *action = Some(TreeAction::Delete(Item::Note(note.id.clone()))); }
+                });
+            }
         });
     }
-    let _ = selected_folder;
 }
 fn blend(a: Color32, b: Color32, t: f32) -> Color32 {
     let a = a.to_array(); let b = b.to_array(); let t = t.clamp(0.0, 1.0);
@@ -684,29 +929,39 @@ fn paint_icon(ui: &egui::Ui, glyph: Icon, origin: egui::Pos2, color: Color32) {
 fn egui_file_dialog() -> rfd::FileDialog {
     rfd::FileDialog::new()
         .set_title("Abrir notas")
-        .add_filter("Notas y cuadernos", &["mdfz", "md", "txt"])
+        .add_filter("Notas y cuadernos", &["mdfz", "mdiz", "md", "markdown", "txt"])
 }
 
 fn open_workspace(path: &Path, creator: &str) -> Result<(Workspace, Option<String>), String> {
     if is_mdfz(path) {
         let workspace = archive::load(path)?;
         let selected = workspace.notes.first().map(|note| note.id.clone());
-        Ok((workspace, selected))
-    } else {
-        let body = std::fs::read_to_string(path)
-            .map_err(|error| format!("No se pudo leer el archivo de texto: {error}"))?;
-        let mut workspace = Workspace::new(creator.to_owned());
-        let title = path
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .unwrap_or("Nueva nota")
-            .to_owned();
-        let note_id = workspace.add_note(title, None);
-        if let Some(note) = workspace.note_mut(&note_id) {
-            note.body = body;
-        }
-        Ok((workspace, Some(note_id)))
+        return Ok((workspace, selected));
     }
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let mut workspace = Workspace::new(creator.to_owned());
+    if extension == "mdiz" || extension == "md" || extension == "markdown" {
+        let note = if extension == "mdiz" { crate::document::load(path)? } else { crate::document::import_markdown(path)? };
+        let id = note.id.clone();
+        workspace.notes.push(note);
+        return Ok((workspace, Some(id)));
+    }
+    let body = std::fs::read_to_string(path)
+        .map_err(|error| format!("No se pudo leer el archivo de texto: {error}"))?;
+    let title = path.file_stem().and_then(|n| n.to_str()).unwrap_or("Nueva nota").to_owned();
+    let id = workspace.add_note(title, None);
+    workspace.note_mut(&id).unwrap().body = body;
+    Ok((workspace, Some(id)))
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+fn is_mdiz(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("mdiz"))
 }
 
 fn is_mdfz(path: &Path) -> bool {

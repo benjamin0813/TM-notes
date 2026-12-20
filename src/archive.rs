@@ -1,4 +1,4 @@
-use crate::model::{Folder, Note, Workspace, FORMAT_VERSION};
+use crate::{document, model::{Attachment, Folder, Note, Workspace, FORMAT_VERSION}};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -30,9 +30,15 @@ struct NoteEntry {
     title: String,
     folder_id: Option<String>,
     path: String,
+    #[serde(default)]
+    attachments: Vec<String>,
 }
 
 pub fn save(path: &Path, workspace: &Workspace) -> Result<(), String> {
+    document::write_atomic(path, |temp| write_workspace(temp, workspace))
+}
+
+fn write_workspace(path: &Path, workspace: &Workspace) -> Result<(), String> {
     validate_workspace(workspace)?;
 
     let file =
@@ -56,6 +62,7 @@ pub fn save(path: &Path, workspace: &Workspace) -> Result<(), String> {
                     title: note.title.clone(),
                     folder_id: note.folder_id.clone(),
                     path: note_path(&workspace.folders, &note.id, note.folder_id.as_deref())?,
+                    attachments: note.attachments.iter().map(|a| a.path.clone()).collect(),
                 })
             })
             .collect::<Result<Vec<_>, String>>()?,
@@ -76,6 +83,11 @@ pub fn save(path: &Path, workspace: &Workspace) -> Result<(), String> {
             .map_err(|error| format!("No se pudo guardar la nota «{}»: {error}", note.title))?;
         zip.write_all(note.body.as_bytes())
             .map_err(|error| format!("No se pudo guardar la nota «{}»: {error}", note.title))?;
+        for image in &note.attachments {
+            let entry = asset_path(&note.id, &image.path)?;
+            zip.start_file(entry, options).map_err(|e| e.to_string())?;
+            zip.write_all(&image.data).map_err(|e| e.to_string())?;
+        }
     }
 
     zip.finish()
@@ -88,7 +100,7 @@ pub fn load(path: &Path) -> Result<Workspace, String> {
     let mut zip = ZipArchive::new(file)
         .map_err(|error| format!("El archivo no es un ZIP MDFZ válido: {error}"))?;
 
-    if zip.len() > MAX_ITEMS + 1 {
+    if zip.len() > MAX_ITEMS * 2 + 1 {
         return Err("El archivo contiene demasiados elementos.".to_owned());
     }
 
@@ -99,7 +111,7 @@ pub fn load(path: &Path) -> Result<Workspace, String> {
     if manifest.format != "T&M MDFZ" {
         return Err("El archivo no identifica el formato T&M MDFZ.".to_owned());
     }
-    if manifest.format_version != FORMAT_VERSION {
+    if !matches!(manifest.format_version, 1 | FORMAT_VERSION) {
         return Err(format!(
             "Versión MDFZ no compatible: {}.",
             manifest.format_version
@@ -110,7 +122,7 @@ pub fn load(path: &Path) -> Result<Workspace, String> {
     }
 
     let mut workspace = Workspace {
-        format_version: manifest.format_version,
+        format_version: FORMAT_VERSION,
         creator: manifest.creator,
         folders: manifest.folders,
         notes: Vec::with_capacity(manifest.notes.len()),
@@ -133,11 +145,20 @@ pub fn load(path: &Path) -> Result<Workspace, String> {
         }
         let body = String::from_utf8(body_bytes)
             .map_err(|_| format!("La nota «{}» no contiene texto UTF-8 válido.", entry.title))?;
+        let mut attachments = Vec::new();
+        for image_path in entry.attachments {
+            let asset = asset_path(&id, &image_path)?;
+            let data = read_entry(&mut zip, &asset, document::MAX_IMAGE_BYTES)?;
+            total_bytes = total_bytes.saturating_add(data.len() as u64);
+            if total_bytes > MAX_TOTAL_BYTES { return Err("El cuaderno excede el tamaño permitido.".into()); }
+            attachments.push(Attachment { path: image_path, data });
+        }
         workspace.notes.push(Note {
             id,
             title: entry.title,
             folder_id: entry.folder_id,
             body,
+            attachments,
         });
     }
 
@@ -171,6 +192,9 @@ fn validate_workspace(workspace: &Workspace) -> Result<(), String> {
         return Err("El cuaderno contiene demasiadas notas o carpetas.".to_owned());
     }
 
+    if workspace.notes.iter().map(|n| n.attachments.len()).sum::<usize>() > MAX_ITEMS {
+        return Err("Demasiadas imágenes en el cuaderno.".into());
+    }
     validate_folders(&workspace.folders)?;
     let folder_ids: HashSet<String> = workspace
         .folders
@@ -194,6 +218,7 @@ fn validate_workspace(workspace: &Workspace) -> Result<(), String> {
             ));
         }
         total_bytes = total_bytes.saturating_add(note.body.len() as u64);
+        total_bytes = total_bytes.saturating_add(document::validate_images(&note.attachments)?);
         if total_bytes > MAX_TOTAL_BYTES {
             return Err("El contenido excede el tamaño total permitido.".to_owned());
         }
@@ -258,6 +283,11 @@ fn validate_folders(folders: &[Folder]) -> Result<(), String> {
     Ok(())
 }
 
+fn asset_path(note_id: &str, image: &str) -> Result<String, String> {
+    if !document::valid_image_path(image) { return Err("Ruta de imagen inválida.".into()); }
+    Ok(format!("assets/{}/{}", canonical_id(note_id)?, &image["images/".len()..]))
+}
+
 fn canonical_id(id: &str) -> Result<String, String> {
     Uuid::parse_str(id)
         .map(|uuid| uuid.to_string())
@@ -305,5 +335,27 @@ fn folder_segment(folder: &Folder) -> String {
         folder.id.clone()
     } else {
         format!("{}-{slug}", folder.id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn notebook_preserves_images_and_folders() {
+        let path = std::env::temp_dir().join(format!("{}.mdfz", Uuid::new_v4()));
+        let mut workspace = Workspace::new("Prueba");
+        let folder = workspace.add_folder("Carpeta", None);
+        let id = workspace.add_note("Nota", Some(folder.clone()));
+        let image = Attachment { path: format!("images/{}.png", Uuid::new_v4()), data: vec![1, 2, 3] };
+        let note = workspace.note_mut(&id).unwrap();
+        note.body = format!("![imagen]({})", image.path);
+        note.attachments.push(image);
+        save(&path, &workspace).unwrap();
+        let loaded = load(&path).unwrap();
+        let _ = std::fs::remove_file(path);
+        let note = loaded.note(&id).unwrap();
+        assert_eq!(note.folder_id.as_deref(), Some(folder.as_str()));
+        assert_eq!(note.attachments[0].data, vec![1, 2, 3]);
     }
 }
