@@ -22,6 +22,7 @@ Aplicación de escritorio hecha en Rust para crear y editar notas de texto y Mar
 | `.txt` | Texto plano. |
 | `.md` | Markdown o texto sin formato. |
 | `.mdfz` | Cuaderno T&M Notes en un contenedor ZIP con compresión DEFLATE nivel 9. |
+| `.mdiz` | Documento Markdown con imágenes en un contenedor ZIP con compresión DEFLATE nivel 9. |
 
 Un archivo `.mdfz` es un ZIP que contiene `manifest.json` y los contenidos Markdown bajo `notes/`. El manifiesto registra la versión del formato, el nombre del creador y las relaciones entre carpetas y notas; las rutas de las notas reflejan la jerarquía de carpetas. Las notas se guardan como UTF-8 y se pueden recuperar con herramientas ZIP estándar.
 
