@@ -13,6 +13,8 @@ Aplicación de escritorio hecha en Rust para crear y editar notas de texto y Mar
 - Formato Markdown inmediato en el editor, con títulos, énfasis, código, citas, listas, tareas y enlaces.
 - Apariencia de papel sepia, modo oscuro, tipografías incluidas y animaciones del cursor y los controles.
 
+<img width="1390" height="906" alt="image" src="https://github.com/user-attachments/assets/bd0bdfa7-66d9-46bd-8ac7-94be211da82d" />
+
 ## Formatos
 
 | Extensión | Uso |
