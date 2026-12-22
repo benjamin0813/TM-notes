@@ -4,6 +4,11 @@ version = "0.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "A simple desktop editor for text, Markdown, and compressed MDFZ notebooks"
+repository = "https://github.com/benjamin0813/TM-notes"
+homepage = "https://github.com/benjamin0813/TM-notes"
+readme = "README.md"
+keywords = ["notes", "markdown", "note-taking", "editor", "gui"]
+categories = ["gui", "text-editors"]
 
 [features]
 ui-review = []
