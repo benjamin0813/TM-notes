@@ -1,0 +1,47 @@
+name: Capturas de interfaz
+on:
+  push:
+    branches: [codex/prepare-020]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Preparar entorno gráfico
+        run: sudo apt-get update && sudo apt-get install -y xvfb xdotool imagemagick libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libegl1-mesa-dev libgl1-mesa-dev
+      - name: Compilar la vista de revisión
+        run: cargo build --release --locked --features ui-review
+      - name: Capturar estados
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          for scene in prototype saved dirty search-empty search-match editor empty settings dialog narrow; do
+            xvfb-run -a -s "-screen 0 1280x900x24" bash -c '
+              set -euo pipefail
+              export LIBGL_ALWAYS_SOFTWARE=1
+              TM_NOTES_REVIEW_SCENE="$1" target/release/tm-notes >"/tmp/tm-notes-$1.log" 2>&1 &
+              pid=$!
+              trap "kill $pid 2>/dev/null || true" EXIT
+              window=""
+              for attempt in $(seq 1 60); do
+                window=$(xdotool search --name "^T&M Notes$" | head -n 1 || true)
+                if [ -n "$window" ]; then break; fi
+                if ! kill -0 "$pid" 2>/dev/null; then cat "/tmp/tm-notes-$1.log"; exit 1; fi
+                sleep 1
+              done
+              test -n "$window"
+              sleep 4
+              import -window "$window" "preview/$1.png"
+            ' _ "$scene"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-review-020
+          path: preview/*.png
+          if-no-files-found: error

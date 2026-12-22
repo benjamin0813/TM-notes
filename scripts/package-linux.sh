@@ -7,7 +7,7 @@ architecture="$(dpkg --print-architecture)"
 package_root="$root/target/deb-package"
 output="$root/target/tm-notes_${version}_${architecture}.deb"
 
-cargo build --manifest-path "$root/Cargo.toml" --release
+cargo build --manifest-path "$root/Cargo.toml" --release --locked
 
 install -Dm755 "$root/target/release/tm-notes" "$package_root/usr/bin/tm-notes"
 install -Dm644 "$root/packaging/linux/tm-notes.desktop" \

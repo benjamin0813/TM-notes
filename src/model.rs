@@ -74,14 +74,26 @@ impl Workspace {
         self.notes.iter_mut().find(|note| note.id == id)
     }
 
-    pub fn move_note_to(&mut self, id: &str, destination: &mut Workspace, folder: Option<String>) -> Result<(), String> {
-        if folder.as_ref().is_some_and(|f| !destination.folders.iter().any(|item| &item.id == f)) {
+    pub fn move_note_to(
+        &mut self,
+        id: &str,
+        destination: &mut Workspace,
+        folder: Option<String>,
+    ) -> Result<(), String> {
+        if folder
+            .as_ref()
+            .is_some_and(|f| !destination.folders.iter().any(|item| &item.id == f))
+        {
             return Err("La carpeta de destino no existe.".to_owned());
         }
         if destination.note(id).is_some() {
             return Err("El cuaderno de destino ya contiene esta nota.".to_owned());
         }
-        let index = self.notes.iter().position(|n| n.id == id).ok_or("La nota ya no existe.")?;
+        let index = self
+            .notes
+            .iter()
+            .position(|n| n.id == id)
+            .ok_or("La nota ya no existe.")?;
         let mut note = self.notes.remove(index);
         note.folder_id = folder;
         destination.notes.push(note);
@@ -89,7 +101,10 @@ impl Workspace {
     }
 
     pub fn place_note(&mut self, id: &str, folder: Option<String>) -> Result<(), String> {
-        if folder.as_ref().is_some_and(|f| !self.folders.iter().any(|item| &item.id == f)) {
+        if folder
+            .as_ref()
+            .is_some_and(|f| !self.folders.iter().any(|item| &item.id == f))
+        {
             return Err("La carpeta de destino no existe.".to_owned());
         }
         self.note_mut(id).ok_or("La nota ya no existe.")?.folder_id = folder;

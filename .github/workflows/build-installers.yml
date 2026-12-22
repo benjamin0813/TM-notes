@@ -2,7 +2,7 @@ name: Build installers
 
 on:
   push:
-    branches: [main, 'codex/v0.15.2-beta', 'codex/v0.15.2-ui', 'codex/v0.2.0-beta']
+    branches: [main, 'codex/prepare-020', 'codex/v0.15.2-beta', 'codex/v0.15.2-ui', 'codex/v0.2.0-beta']
     paths: [RELEASE_NOTES.md]
   workflow_dispatch:
 
@@ -29,6 +29,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Preparar dependencias de Linux
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev libegl1-mesa-dev libgl1-mesa-dev
       - name: Test application
         run: cargo test --release --locked
       - name: Install cargo-bundle
@@ -71,6 +74,11 @@ jobs:
           gh release download v0.2.0-alpha --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --dir $alphaDir
           if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el MSI alfa' }
           $alpha = (Get-ChildItem -LiteralPath $alphaDir -Filter '*.msi' | Select-Object -First 1).FullName
+          $rcDir = Join-Path $env:RUNNER_TEMP 'rc-msi'
+          New-Item -ItemType Directory -Force $rcDir | Out-Null
+          gh release download v0.2.0-rc --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --dir $rcDir
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el MSI candidato' }
+          $rc = (Get-ChildItem -LiteralPath $rcDir -Filter '*.msi' | Select-Object -First 1).FullName
           $current = (Get-ChildItem -LiteralPath dist -Filter '*.msi' | Select-Object -First 1).FullName
           $expected = (Get-Content -Raw -LiteralPath 'packaging/windows/installer-version.txt').Trim()
           function Invoke-MsiOperation($operation, $path) {
@@ -80,6 +88,7 @@ jobs:
           try {
             Invoke-MsiOperation '/i' $previous
             Invoke-MsiOperation '/i' $alpha
+            Invoke-MsiOperation '/i' $rc
             Invoke-MsiOperation '/i' $current
             $installed = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
               Where-Object { $_.DisplayName -eq 'T&M Notes' })
@@ -87,7 +96,7 @@ jobs:
               throw "La actualización no dejó instalada únicamente la versión MSI $expected"
             }
           } finally {
-            foreach ($path in @($current, $alpha, $previous)) {
+            foreach ($path in @($current, $rc, $alpha, $previous)) {
               if ($path) { Start-Process msiexec.exe -ArgumentList "/x `"$path`" /qn /norestart" -Wait }
             }
           }
@@ -111,7 +120,7 @@ jobs:
             dist/TM-Notes-macos.dmg
       - name: Build Linux installer
         if: matrix.platform == 'linux'
-        run: ./scripts/package-linux.sh
+        run: bash scripts/package-linux.sh
       - name: Upload Windows installer
         if: matrix.platform == 'windows'
         uses: actions/upload-artifact@v4
@@ -134,27 +143,3 @@ jobs:
           path: target/*.deb
           if-no-files-found: error
 
-
-  publish:
-    name: Publish beta installers
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: release
-      - name: Create beta release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh release create "v0.2.0-beta" release/installer-windows/*.msi \
-            release/installer-macos/*.dmg release/installer-linux/*.deb \
-            --target "$GITHUB_SHA" --prerelease \
-            --title "T&M Notes v0.2.0 beta" --notes-file RELEASE_NOTES.md

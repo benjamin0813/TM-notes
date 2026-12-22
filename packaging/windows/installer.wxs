@@ -106,7 +106,7 @@
       </Dialog>
 
       <Dialog Id="SetupComplete" Width="370" Height="190" Title="T&amp;M Notes">
-        <Control Id="Heading" Type="Text" X="20" Y="18" Width="330" Height="35" Text="{\NotesTitle}T&amp;M notes instalado con éxito" ShowCondition="NOT REMOVE" />
+        <Control Id="Heading" Type="Text" X="20" Y="18" Width="330" Height="35" Text="{\NotesTitle}T&amp;M Notes instalado con éxito" ShowCondition="NOT REMOVE" />
         <Control Id="Removed" Type="Text" X="20" Y="18" Width="330" Height="35" Text="{\NotesTitle}T&amp;M Notes desinstalado" Hidden="yes" ShowCondition="REMOVE" />
         <Control Id="Description" Type="Text" X="20" Y="60" Width="330" Height="25" Text="El proceso ha terminado correctamente." />
         <Control Id="Run" Type="CheckBox" X="25" Y="94" Width="310" Height="22" Property="RUNAPP" CheckBoxValue="1" Text="Ejecutar T&amp;M Notes al cerrar" Hidden="yes" ShowCondition="NOT REMOVE AND NOT Installed" />

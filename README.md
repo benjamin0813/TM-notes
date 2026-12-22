@@ -57,3 +57,7 @@ En la biblioteca, usa **Vincular…** para mostrar otro cuaderno o **Nuevo desti
 También puedes arrastrar archivos .md, .markdown o .mdiz desde el explorador a la biblioteca. Las imágenes locales PNG y JPEG referenciadas por un Markdown se incorporan al importarlo cuando están disponibles junto al archivo.
 
 Para crear un .mdiz, selecciona una nota, pulsa **Adjuntar imagen…** y después **Exportar .mdiz…**. El archivo ZIP contiene `document.md`, `manifest.json` y las imágenes en `images/`. Los cuadernos .mdfz guardados con esta versión usan el formato 2. La aplicación también abre cuadernos del formato 1.
+
+## Licencia
+
+El proyecto se distribuye bajo MIT o Apache-2.0, a elección del usuario. Las tipografías de `assets/fonts` conservan sus propias licencias.

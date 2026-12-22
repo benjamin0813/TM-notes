@@ -1,4 +1,7 @@
-use crate::{document, model::{Attachment, Folder, Note, Workspace, FORMAT_VERSION}};
+use crate::{
+    document,
+    model::{Attachment, Folder, Note, Workspace, FORMAT_VERSION},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -150,8 +153,13 @@ pub fn load(path: &Path) -> Result<Workspace, String> {
             let asset = asset_path(&id, &image_path)?;
             let data = read_entry(&mut zip, &asset, document::MAX_IMAGE_BYTES)?;
             total_bytes = total_bytes.saturating_add(data.len() as u64);
-            if total_bytes > MAX_TOTAL_BYTES { return Err("El cuaderno excede el tamaño permitido.".into()); }
-            attachments.push(Attachment { path: image_path, data });
+            if total_bytes > MAX_TOTAL_BYTES {
+                return Err("El cuaderno excede el tamaño permitido.".into());
+            }
+            attachments.push(Attachment {
+                path: image_path,
+                data,
+            });
         }
         workspace.notes.push(Note {
             id,
@@ -192,7 +200,13 @@ fn validate_workspace(workspace: &Workspace) -> Result<(), String> {
         return Err("El cuaderno contiene demasiadas notas o carpetas.".to_owned());
     }
 
-    if workspace.notes.iter().map(|n| n.attachments.len()).sum::<usize>() > MAX_ITEMS {
+    if workspace
+        .notes
+        .iter()
+        .map(|n| n.attachments.len())
+        .sum::<usize>()
+        > MAX_ITEMS
+    {
         return Err("Demasiadas imágenes en el cuaderno.".into());
     }
     validate_folders(&workspace.folders)?;
@@ -284,8 +298,14 @@ fn validate_folders(folders: &[Folder]) -> Result<(), String> {
 }
 
 fn asset_path(note_id: &str, image: &str) -> Result<String, String> {
-    if !document::valid_image_path(image) { return Err("Ruta de imagen inválida.".into()); }
-    Ok(format!("assets/{}/{}", canonical_id(note_id)?, &image["images/".len()..]))
+    if !document::valid_image_path(image) {
+        return Err("Ruta de imagen inválida.".into());
+    }
+    Ok(format!(
+        "assets/{}/{}",
+        canonical_id(note_id)?,
+        &image["images/".len()..]
+    ))
 }
 
 fn canonical_id(id: &str) -> Result<String, String> {
@@ -347,7 +367,10 @@ mod tests {
         let mut workspace = Workspace::new("Prueba");
         let folder = workspace.add_folder("Carpeta", None);
         let id = workspace.add_note("Nota", Some(folder.clone()));
-        let image = Attachment { path: format!("images/{}.png", Uuid::new_v4()), data: vec![1, 2, 3] };
+        let image = Attachment {
+            path: format!("images/{}.png", Uuid::new_v4()),
+            data: vec![1, 2, 3],
+        };
         let note = workspace.note_mut(&id).unwrap();
         note.body = format!("![imagen]({})", image.path);
         note.attachments.push(image);
