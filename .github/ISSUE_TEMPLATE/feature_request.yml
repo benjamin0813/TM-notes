@@ -1,0 +1,25 @@
+name: Propuesta de función
+description: Sugiere una mejora para T&M Notes.
+title: "[Propuesta]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: ¿Qué necesidad resolvería?
+      description: Describe el caso de uso, sin incluir contenido personal de tus notas.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: ¿Qué propones?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+    validations:
+      required: false

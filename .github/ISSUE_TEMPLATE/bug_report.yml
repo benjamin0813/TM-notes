@@ -1,0 +1,41 @@
+name: Informe de error
+description: Describe un fallo reproducible en T&M Notes.
+title: "[Error]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: No incluyas contraseñas, tokens, cuadernos reales ni capturas con información personal.
+  - type: input
+    id: version
+    attributes:
+      label: Versión de T&M Notes
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Sistema operativo y versión
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducir
+      description: Enumera los pasos más pequeños que muestran el problema.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Resultado esperado
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Resultado observado
+    validations:
+      required: true

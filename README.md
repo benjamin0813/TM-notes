@@ -15,7 +15,7 @@ La versión actual es **0.2.0**. Los instaladores están disponibles en [Release
 | macOS | [TM-Notes-macos.dmg](https://github.com/benjamin0813/TM-notes/releases/download/v0.2.0/TM-Notes-macos.dmg) |
 | Debian / Ubuntu amd64 | [tm-notes_0.2.0_amd64.deb](https://github.com/benjamin0813/TM-notes/releases/download/v0.2.0/tm-notes_0.2.0_amd64.deb) |
 
-Los instaladores no están firmados ni notarizados. Es posible que el sistema operativo muestre advertencias al instalarlos o abrirlos.
+Los instaladores no están firmados ni notarizados. Es posible que el sistema operativo muestre advertencias al instalarlos o abrirlos. Descarga los archivos solo de la página oficial del proyecto y continúa únicamente si confías en su procedencia.
 
 ### Instalación
 
@@ -131,7 +131,7 @@ T&M Notes es un proyecto personal. Se ofrece sin soporte, mantenimiento garantiz
 
 ## Problemas y sugerencias
 
-Para informar de errores o proponer cambios, abre un [issue en GitHub](https://github.com/benjamin0813/TM-notes/issues).
+Para informar de errores o proponer cambios, abre un [issue en GitHub](https://github.com/benjamin0813/TM-notes/issues). Consulta también [cómo contribuir](CONTRIBUTING.md) y [cómo informar una vulnerabilidad de seguridad](SECURITY.md).
 
 ## Licencia
 
