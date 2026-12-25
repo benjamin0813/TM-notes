@@ -1,7 +1,34 @@
-param([Parameter(Mandatory=$true)][string]$Msi)
+param(
+    [Parameter(Mandatory=$true)][string]$Msi,
+    [Parameter(Mandatory=$true)][string]$PreviousMsi
+)
 $ErrorActionPreference = 'Stop'
 $Msi = (Resolve-Path -LiteralPath $Msi).Path
+$PreviousMsi = (Resolve-Path -LiteralPath $PreviousMsi).Path
+$versionFile = Join-Path $PSScriptRoot '..\packaging\windows\installer-version.txt'
+$expectedVersion = (Get-Content -Raw -LiteralPath $versionFile).Trim()
 $installer = New-Object -ComObject WindowsInstaller.Installer
+function Get-MsiProductVersion([string]$Path) {
+    $database = $installer.OpenDatabase($Path, 0)
+    $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion''')
+    $view.Execute()
+    $record = $view.Fetch()
+    if ($null -eq $record) {
+        $view.Close()
+        throw "El MSI no contiene la propiedad ProductVersion: $Path"
+    }
+    $value = $record.StringData(1)
+    $view.Close()
+    return $value
+}
+$productVersion = Get-MsiProductVersion $Msi
+$previousVersion = Get-MsiProductVersion $PreviousMsi
+if ($productVersion -ne $expectedVersion) {
+    throw "ProductVersion del MSI ($productVersion) no coincide con installer-version.txt ($expectedVersion)."
+}
+if ([version]::Parse($previousVersion) -ge [version]::Parse($productVersion)) {
+    throw "La versión anterior ($previousVersion) debe ser menor que la actual ($productVersion)."
+}
 $db = $installer.OpenDatabase($Msi, 0)
 function Get-MsiColumn([string]$Sql) {
     $view = $db.OpenView($Sql)
@@ -48,20 +75,16 @@ foreach ($choice in @(
 }
 Write-Host 'Opciones del instalador comprobadas.'
 
-# Check an upgrade from the previously published release candidate.
-$previousDir = Join-Path $env:RUNNER_TEMP 'previous-rc'
-New-Item -ItemType Directory -Force $previousDir | Out-Null
-gh release download v0.2.0-rc --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --dir $previousDir
-if ($LASTEXITCODE -ne 0) { throw 'No se pudo obtener el MSI anterior' }
-$previous = (Get-ChildItem -LiteralPath $previousDir -Filter '*.msi' | Select-Object -First 1).FullName
+# Check an upgrade from a lower MSI version built by the workflow.
 try {
-    Invoke-Msi ('/i "' + $previous + '" /qn /norestart')
+    Invoke-Msi ('/i "' + $PreviousMsi + '" /qn /norestart')
     Invoke-Msi "/i $quoted /qn /norestart"
     $installed = @(Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
         Where-Object { $_.DisplayName -eq 'T&M Notes' })
-    if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne '0.16.7') {
-        throw 'La actualización del MSI anterior no se completó'
+    if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne $expectedVersion) {
+        throw "La actualización MSI no quedó en la versión esperada $expectedVersion."
     }
 } finally {
     Invoke-Msi "/x $quoted /qn /norestart"
 }
+Write-Host "Actualización MSI comprobada: $previousVersion -> $productVersion."

@@ -28,3 +28,41 @@ jobs:
         run: cargo clippy --all-targets --all-features --release --locked -- -D warnings
       - name: Formato
         run: cargo fmt --all -- --check
+  windows-installer:
+    name: Probar actualización MSI en Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compilar la aplicación Windows
+        run: cargo build --release --locked
+      - name: Instalar WiX Toolset
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet tool install wix --version 4.0.6 --tool-path "$env:RUNNER_TEMP\wix"
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar WiX Toolset.' }
+          $env:DOTNET_ROLL_FORWARD = 'Major'
+          & "$env:RUNNER_TEMP\wix\wix.exe" extension add --global WixToolset.UI.wixext/4.0.6
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo instalar la extensión de WiX.' }
+      - name: Crear MSI anterior y actual y probar la actualización
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installerVersion = (Get-Content -Raw -LiteralPath 'packaging/windows/installer-version.txt').Trim()
+          $previousVersion = '0.16.7'
+          if ([version]::Parse($installerVersion) -le [version]::Parse($previousVersion)) {
+            throw "La versión MSI actual ($installerVersion) debe ser posterior a la versión de prueba anterior ($previousVersion)."
+          }
+          $exe = (Resolve-Path 'target/release/tm-notes.exe').Path
+          $icon = (Resolve-Path 'assets/TM-Notes.ico').Path
+          $output = Join-Path $env:RUNNER_TEMP 'tm-notes-msi-upgrade-test'
+          New-Item -ItemType Directory -Force $output | Out-Null
+          $wix = Join-Path $env:RUNNER_TEMP 'wix/wix.exe'
+          $previousMsi = Join-Path $output 'previous.msi'
+          $currentMsi = Join-Path $output 'current.msi'
+          & $wix build packaging/windows/installer.wxs -ext WixToolset.UI.wixext -arch x64 -d "AppExe=$exe" -d "Version=$previousVersion" -d "IconPath=$icon" -o $previousMsi
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar el MSI anterior.' }
+          & $wix build packaging/windows/installer.wxs -ext WixToolset.UI.wixext -arch x64 -d "AppExe=$exe" -d "Version=$installerVersion" -d "IconPath=$icon" -o $currentMsi
+          if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar el MSI actual.' }
+          & "$env:GITHUB_WORKSPACE\scripts\test-windows-installer.ps1" -Msi $currentMsi -PreviousMsi $previousMsi
