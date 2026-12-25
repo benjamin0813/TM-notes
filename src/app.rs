@@ -56,6 +56,7 @@ pub struct NotesApp {
     dark_mode: bool,
     reduced_motion: bool,
     settings_open: bool,
+    licenses_open: bool,
     delete_item: Option<Item>,
     pending_path: Option<PathBuf>,
     caret: Option<egui::Pos2>,
@@ -100,6 +101,7 @@ impl NotesApp {
             dark_mode,
             reduced_motion,
             settings_open: false,
+            licenses_open: false,
             delete_item: None,
             pending_path: None,
             caret: None,
@@ -688,6 +690,7 @@ impl eframe::App for NotesApp {
             && !self.confirm_close
             && self.delete_item.is_none()
             && self.error.is_none()
+            && !self.licenses_open
         {
             let shortcut = ctx.input_mut(|i| {
                 if i.consume_key(
@@ -721,6 +724,7 @@ impl eframe::App for NotesApp {
             && !self.confirm_close
             && self.delete_item.is_none()
             && self.error.is_none()
+            && !self.licenses_open
             && !ctx.wants_keyboard_input()
             && ctx.input(|i| i.key_pressed(egui::Key::Delete))
         {

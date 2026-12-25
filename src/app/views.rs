@@ -1,6 +1,22 @@
 use super::widgets::*;
 use super::*;
 
+const FONT_LICENSES: [(&str, &str); 4] = [
+    ("EB Garamond", include_str!("../../assets/fonts/EB-OFL.txt")),
+    (
+        "IM Fell English",
+        include_str!("../../assets/fonts/Fell-OFL.txt"),
+    ),
+    (
+        "Hanken Grotesk",
+        include_str!("../../assets/fonts/Hanken-OFL.txt"),
+    ),
+    (
+        "Space Grotesk",
+        include_str!("../../assets/fonts/Space-OFL.txt"),
+    ),
+];
+
 impl NotesApp {
     pub(super) fn show_toolbar(&mut self, ctx: &egui::Context) {
         let mut action = None;
@@ -893,6 +909,7 @@ impl NotesApp {
             let mut visible = true;
             let mut changed = false;
             let mut motion_changed = false;
+            let mut show_licenses = false;
             egui::Window::new("Ajustes")
                 .open(&mut visible)
                 .collapsible(false)
@@ -910,8 +927,16 @@ impl NotesApp {
                     ui.label("Ctrl/⌘ + Mayús + S  ·  Guardar como");
                     ui.label("Supr  ·  Eliminar el elemento seleccionado");
                     ui.label("Clic derecho  ·  Abrir el menú contextual");
+                    ui.separator();
+                    if ui.button("Licencias de tipografías…").clicked() {
+                        show_licenses = true;
+                    }
                 });
             self.settings_open = visible;
+            if show_licenses {
+                self.settings_open = false;
+                self.licenses_open = true;
+            }
             if motion_changed {
                 set_reduced_motion(self.reduced_motion);
                 write_reduced_motion(self.reduced_motion);
@@ -921,6 +946,30 @@ impl NotesApp {
                 apply_theme(ctx, self.dark_mode);
                 write_dark_mode(self.dark_mode);
             }
+        }
+        if self.licenses_open {
+            let mut visible = true;
+            egui::Window::new("Licencias y atribuciones de tipografías")
+                .open(&mut visible)
+                .collapsible(false)
+                .resizable(true)
+                .default_size(Vec2::new(560.0, 560.0))
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label("Avisos de copyright y textos completos de licencia de las fuentes incluidas:");
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .max_height(480.0)
+                        .show(ui, |ui| {
+                            for (font, license) in FONT_LICENSES {
+                                ui.heading(font);
+                                ui.add(egui::Label::new(license).wrap());
+                                ui.add_space(12.0);
+                                ui.separator();
+                            }
+                        });
+                });
+            self.licenses_open = visible;
         }
         if let Some(message) = self.error.clone() {
             let mut visible = true;
