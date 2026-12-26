@@ -11,14 +11,14 @@ $installer = New-Object -ComObject WindowsInstaller.Installer
 function Get-MsiProductVersion([string]$Path) {
     $database = $installer.OpenDatabase($Path, 0)
     $view = $database.OpenView('SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion''')
-    $view.Execute()
+    [void]$view.Execute()
     $record = $view.Fetch()
     if ($null -eq $record) {
-        $view.Close()
+        [void]$view.Close()
         throw "El MSI no contiene la propiedad ProductVersion: $Path"
     }
     $value = $record.StringData(1).Trim()
-    $view.Close()
+    [void]$view.Close()
     return $value
 }
 $productVersion = Get-MsiProductVersion $Msi
@@ -32,10 +32,10 @@ if ([version]::Parse($previousVersion) -ge [version]::Parse($productVersion)) {
 $db = $installer.OpenDatabase($Msi, 0)
 function Get-MsiColumn([string]$Sql) {
     $view = $db.OpenView($Sql)
-    $view.Execute()
+    [void]$view.Execute()
     $values = @()
     while ($record = $view.Fetch()) { $values += $record.StringData(1).Trim() }
-    $view.Close()
+    [void]$view.Close()
     return $values
 }
 $dialogs = Get-MsiColumn 'SELECT `Dialog` FROM `Dialog`'
