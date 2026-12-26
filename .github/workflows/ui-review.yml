@@ -1,7 +1,5 @@
 name: Capturas de interfaz
 on:
-  push:
-    branches: [codex/prepare-020]
   workflow_dispatch:
 permissions:
   contents: read
