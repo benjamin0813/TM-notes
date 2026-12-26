@@ -17,7 +17,7 @@ function Get-MsiProductVersion([string]$Path) {
         $view.Close()
         throw "El MSI no contiene la propiedad ProductVersion: $Path"
     }
-    $value = $record.StringData(1)
+    $value = $record.StringData(1).Trim()
     $view.Close()
     return $value
 }
@@ -34,7 +34,7 @@ function Get-MsiColumn([string]$Sql) {
     $view = $db.OpenView($Sql)
     $view.Execute()
     $values = @()
-    while ($record = $view.Fetch()) { $values += $record.StringData(1) }
+    while ($record = $view.Fetch()) { $values += $record.StringData(1).Trim() }
     $view.Close()
     return $values
 }
