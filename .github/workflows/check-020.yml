@@ -49,6 +49,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $env:DOTNET_ROLL_FORWARD = 'Major'
           $installerVersion = (Get-Content -Raw -LiteralPath 'packaging/windows/installer-version.txt').Trim()
           $previousVersion = '0.16.7'
           if ([version]::Parse($installerVersion) -le [version]::Parse($previousVersion)) {
